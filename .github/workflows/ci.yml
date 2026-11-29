@@ -31,7 +31,7 @@ jobs:
       - name: One nightly run inside the image
         run: >-
           docker compose run --rm nightly sh -c
-          "python -m eval_miner synth --out /logs/ci.jsonl -n 200 && python -m eval_miner nightly /logs/ci.jsonl"
+          "python -m eval_miner synth --out /data/seed/ci.jsonl -n 200 && python -m eval_miner nightly /data/seed/ci.jsonl"
       - if: failure()
         run: docker compose logs
       - run: docker compose down -v

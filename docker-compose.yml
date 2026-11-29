@@ -1,12 +1,13 @@
 # Full pipeline: nightly miner + review API + curation dashboard (+ optional local LLM judge).
 #   docker compose up -d                 # heuristic judge, offline
 #   docker compose --profile llm up -d   # adds Ollama; set EVAL_MINER_JUDGE_MODEL to use it
-# The log store is the shared ./logs folder: point the gateway's JSON logs (GATEWAY_LOG_PAYLOADS=true) at it.
+# The log store is the shared ./logs folder, mounted read-only: point the gateway's JSON logs
+# (GATEWAY_LOG_PAYLOADS=true) at it. With no logs there, the nightly job seeds synthetic traffic into /data/seed.
 x-app: &app
   build: .
   image: eval-miner:local
   volumes:
-    - ./logs:/logs
+    - ./logs:/logs:ro
     - miner-data:/data
   environment:
     EVAL_MINER_DATA: /data
@@ -21,9 +22,10 @@ services:
       - sh
       - -c
       - |
-        ls /logs/*.jsonl >/dev/null 2>&1 || python -m eval_miner synth --out /logs/day00.jsonl
+        ls /logs/*.jsonl >/dev/null 2>&1 || ls /data/seed/*.jsonl >/dev/null 2>&1 ||
+          python -m eval_miner synth --out /data/seed/day00.jsonl
         while true; do
-          python -m eval_miner nightly /logs/*.jsonl --candidate replay || echo "nightly: regression or error"
+          python -m eval_miner nightly /logs/*.jsonl /data/seed/*.jsonl --candidate replay || echo "nightly: regression or error"
           sleep $${NIGHTLY_INTERVAL_S:-86400}
         done
     restart: unless-stopped
