@@ -78,6 +78,7 @@ def build_parser():
     s.add_argument("--per-day", type=int, default=500)
     s.add_argument("--seed", type=int, default=7)
     s.add_argument("--review-capacity", type=int, default=25, help="items simulated reviewers clear per day")
+    s.add_argument("--reviewers-stop-day", type=int, help="reviewers stop from this day on, leaving a backlog")
     return ap
 
 
@@ -130,6 +131,7 @@ def main(argv=None):
             return _report(reg["summary"], reg["compare"], {"candidate": args.candidate})
     elif args.cmd == "simulate":
         rep = simulate.simulate(p, settings, args.days, args.per_day, args.seed, capacity=args.review_capacity,
+                                reviewers_stop_day=args.reviewers_stop_day,
                                 log=lambda m: print(m, file=sys.stderr))
         _print({k: rep[k] for k in ("final_dataset", "quality", "regression_demo")})
     return 0

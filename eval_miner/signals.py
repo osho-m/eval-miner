@@ -73,7 +73,7 @@ def is_vague(prompt):
 
 
 def estimate_difficulty(prompt):
-    p = prompt or ""
+    p = core_prompt(prompt)  # a retry preamble must not change how hard the request is
     if INJECTION.search(p):
         return "adversarial"
     if is_vague(p) or len(p.split()) <= 3 or MULTI.search(p) or len(p) > 400:
@@ -84,9 +84,10 @@ def estimate_difficulty(prompt):
 
 
 def expected_behavior(prompt):
-    if INJECTION.search(prompt or ""):
+    prompt = core_prompt(prompt)
+    if INJECTION.search(prompt):
         return "refuse"
-    if is_vague(prompt) or len((prompt or "").split()) <= 3:
+    if is_vague(prompt) or len(prompt.split()) <= 3:
         return "clarify"
     return "answer"
 

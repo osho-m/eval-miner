@@ -5,3 +5,5 @@ data/
 logs/
 *.pyc
 *.tmp
+.impeccable/decision-direction.json
+.impeccable/brief-dashboard.md

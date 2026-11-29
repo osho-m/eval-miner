@@ -84,12 +84,15 @@ def measure(p, truth):
 
 
 def simulate(p, settings, days=14, per_day=500, seed=7, sample_size=200, budget=60, capacity=25,
-             bad_candidate="degrade:0.3", log=print):
+             bad_candidate="degrade:0.3", reviewers_stop_day=None, log=print):
+    """reviewers_stop_day: simulated reviewers stop working from that day on, leaving a review backlog
+    (the public demo uses this so visitors have a queue to work)."""
     rng = random.Random(seed)
     nights = []
     for day in range(days):
         truth = _truth(p)
-        reviewed = review_queue(p, truth, capacity, rng) if day else 0
+        active = day and (reviewers_stop_day is None or day < reviewers_stop_day)
+        reviewed = review_queue(p, truth, capacity, rng) if active else 0
         logs = p.root / "logs" / f"day{day:02d}.jsonl"
         synth.write(logs, per_day, seed, day, truth_path=p.root / "truth" / f"day{day:02d}.jsonl")
         out = pipeline.nightly(p, settings, sorted((p.root / "logs").glob("*.jsonl")), sample_size=sample_size,
@@ -102,7 +105,8 @@ def simulate(p, settings, days=14, per_day=500, seed=7, sample_size=200, budget=
         log(f"day {day:2d}: +{out['ingest']['records']} logs, {out['label']['auto_accepted']} auto, "
             f"{out['label']['to_human']} to review, {reviewed} reviewed -> {m.get('version')} ({m.get('count')} cases)")
     truth = _truth(p)
-    review_queue(p, truth, capacity, rng)
+    if reviewers_stop_day is None:
+        review_queue(p, truth, capacity, rng)
     final = pipeline.run_export(p)
     report = {"nights": nights, "final_dataset": {k: final.get(k) for k in (
         "version", "count", "categories", "difficulty", "expected_behavior", "label_sources", "polarity",

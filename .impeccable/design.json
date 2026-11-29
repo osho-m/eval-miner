@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-29T16:30:00Z",
+  "title": "Design System: eval-miner",
+  "extensions": {
+    "colorMeta": {
+      "chart-paper": {"role": "neutral", "displayName": "Chart Paper", "canonical": "#f1f3ef", "tonalRamp": ["#1c1e1c", "#353833", "#53574f", "#73786e", "#959a8f", "#b8bcb3", "#d9dcd5", "#f1f3ef"]},
+      "isobar-ink": {"role": "primary", "displayName": "Isobar Ink", "canonical": "#16233b", "tonalRamp": ["#0b1220", "#16233b", "#24375a", "#384f7a", "#566c95", "#7b8daf", "#a7b3c9", "#d6dce6"]},
+      "auto-blue": {"role": "secondary", "displayName": "Auto Blue", "canonical": "#1f5fbf", "tonalRamp": ["#0b2350", "#123a7d", "#1f5fbf", "#3d7ad3", "#6497df", "#8eb4e9", "#bcd3f2", "#e6eefa"]},
+      "human-purple": {"role": "tertiary", "displayName": "Human Purple", "canonical": "#7a3e9d", "tonalRamp": ["#2c1239", "#4a1f60", "#7a3e9d", "#9159b2", "#a97cc4", "#c3a3d6", "#ddcbe8", "#f3ebf8"]},
+      "pass-green": {"role": "status", "displayName": "Pass Green", "canonical": "#2e7d4f", "tonalRamp": ["#0f2c1b", "#1b4b2f", "#2e7d4f", "#46966a", "#6daf89", "#97c8ab", "#c4e1cf", "#ecf6f0"]},
+      "fail-red": {"role": "status", "displayName": "Fail Red", "canonical": "#c8362f", "tonalRamp": ["#4a110e", "#7e1e19", "#c8362f", "#d6574f", "#e17e77", "#eaa6a1", "#f3cdca", "#fbeeed"]}
+    },
+    "typographyMeta": {
+      "masthead": {"displayName": "Masthead", "purpose": "Product name in the bulletin masthead only."},
+      "section": {"displayName": "Section", "purpose": "Chart and panel headings; always smaller than the masthead."},
+      "figure": {"displayName": "Figure", "purpose": "Synoptic table values, tabular numerals."},
+      "label": {"displayName": "Label", "purpose": "Synoptic table headers, uppercase."}
+    },
+    "shadows": [],
+    "motion": [],
+    "breakpoints": [{"name": "narrow", "value": "760px"}]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Approve in the review queue; the one primary action per card.",
+      "html": "<button class=\"ds-btn-primary\">Approve</button>",
+      "css": ".ds-btn-primary { background: #16233b; color: #f1f3ef; border: 1px solid #16233b; border-radius: 0; padding: 0.4rem 0.9rem; font: 600 0.95rem 'Source Sans 3', system-ui, sans-serif; cursor: pointer; transition: background 0.15s; } .ds-btn-primary:hover { background: #24375a; } .ds-btn-primary:focus-visible { outline: 2px solid #1f5fbf; outline-offset: 2px; } .ds-btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Reject and Save edited label.",
+      "html": "<button class=\"ds-btn-secondary\">Reject</button>",
+      "css": ".ds-btn-secondary { background: #f1f3ef; color: #16233b; border: 1px solid #c5ccc6; border-radius: 0; padding: 0.4rem 0.9rem; font: 600 0.95rem 'Source Sans 3', system-ui, sans-serif; cursor: pointer; transition: border-color 0.15s; } .ds-btn-secondary:hover { border-color: #16233b; } .ds-btn-secondary:focus-visible { outline: 2px solid #1f5fbf; outline-offset: 2px; }"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "description": "Reviewer name, edit reason, annotation.",
+      "html": "<input class=\"ds-input\" placeholder=\"Reviews are recorded per person\">",
+      "css": ".ds-input { background: #e4e8e2; color: #16233b; border: 1px solid #c5ccc6; border-radius: 0; padding: 0.45rem 0.6rem; font: 400 1rem 'Source Sans 3', system-ui, sans-serif; } .ds-input:focus-visible { outline: 2px solid #1f5fbf; outline-offset: 0; border-color: #16233b; } .ds-input::placeholder { color: #4f5b6d; }"
+    },
+    {
+      "name": "Tabs",
+      "kind": "nav",
+      "description": "Standard tabs under the synoptic row; the queue tab carries its count.",
+      "html": "<nav class=\"ds-tabs\"><a aria-current=\"page\">Overview</a><a>Explorer</a><a>Review queue (19)</a><a>Eval runs</a><a>Reviewers</a></nav>",
+      "css": ".ds-tabs { display: flex; gap: 1.1rem; border-bottom: 1px solid #c5ccc6; font: 400 0.95rem 'Source Sans 3', system-ui, sans-serif; } .ds-tabs a { color: #16233b; padding: 0.5rem 0; cursor: pointer; } .ds-tabs a[aria-current] { border-bottom: 2px solid #16233b; font-weight: 600; } .ds-tabs a:hover { color: #1f5fbf; }"
+    },
+    {
+      "name": "Synoptic Table",
+      "kind": "custom",
+      "refersTo": "synoptic-figure",
+      "description": "The bulletin row: muted uppercase labels over tabular figures, rules only.",
+      "html": "<table class=\"ds-syn\"><tr><th>Cases</th><th>Machine-labeled</th><th>Human-reviewed</th><th>Last eval change</th></tr><tr><td>316<small>+1 tonight</small></td><td class=\"ds-auto\">254</td><td class=\"ds-human\">62</td><td class=\"ds-fail\">−12.3<small>pts</small></td></tr></table>",
+      "css": ".ds-syn { border-collapse: collapse; font-family: 'Source Sans 3', system-ui, sans-serif; font-variant-numeric: tabular-nums; } .ds-syn th { text-align: left; font-size: 0.78rem; font-weight: 700; color: #4f5b6d; text-transform: uppercase; letter-spacing: 0.05em; padding: 0.35rem 1.2rem 0.25rem 0; border-bottom: 1px solid #c5ccc6; } .ds-syn td { font-size: 1.35rem; font-weight: 600; color: #16233b; padding: 0.3rem 1.2rem 0.45rem 0; border-bottom: 1px solid #16233b; } .ds-syn small { font-size: 0.85rem; margin-left: 0.25rem; } .ds-auto { color: #1f5fbf !important; } .ds-human { color: #7a3e9d !important; } .ds-fail { color: #c8362f !important; }"
+    },
+    {
+      "name": "Cold Front",
+      "kind": "custom",
+      "description": "Signature: blue triangles along the segment where the eval pass rate fell past the threshold.",
+      "html": "<svg class=\"ds-front\" viewBox=\"0 0 240 60\" role=\"img\" aria-label=\"Cold front: quality fell\"><line x1=\"10\" y1=\"15\" x2=\"230\" y2=\"45\" stroke=\"#16233b\" stroke-width=\"1.5\"/><circle cx=\"10\" cy=\"15\" r=\"4\" fill=\"#16233b\"/><circle cx=\"230\" cy=\"45\" r=\"4\" fill=\"#16233b\"/><path d=\"M56 21 l7 -12 l7 12 z M106 28 l7 -12 l7 12 z M156 35 l7 -12 l7 12 z\" fill=\"#1f5fbf\"/></svg>",
+      "css": ".ds-front { width: 240px; height: 60px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Daily Weather Report",
+    "overview": "Each nightly run is a weather bulletin for the dataset: tonight's observations, the conditions they produced, and a front drawn wherever quality changed. Cool chart paper, isobar-navy ink, hairline rules, tabular figures. The world lends type, palette, density and one signature move; the shell stays standard Streamlit.",
+    "keyCharacteristics": ["Cool chart-paper ground, never cream", "One colour per job", "Tabular figures in a ruled synoptic row", "Fronts only at real change points", "Square corners, no shadows"],
+    "rules": [
+      {"name": "One colour, one job", "body": "Blue = machine-labeled and cold fronts, purple = human-reviewed, green = pass, red = fail or regression.", "section": "colors"},
+      {"name": "Rank by weight, not size", "body": "Section headings stay below the masthead name; figures and labels differ by weight and case.", "section": "typography"},
+      {"name": "Flat bulletin", "body": "Separation is a hairline or an ink rule; no shadows.", "section": "elevation"}
+    ],
+    "dos": ["Do take every number from the store, manifests, runs or history.", "Do name state in words beside its colour."],
+    "donts": ["Don't add KPI cards, sparklines or big-number tiles.", "Don't draw a front where quality did not change.", "Don't warm the paper toward cream."]
+  }
+}

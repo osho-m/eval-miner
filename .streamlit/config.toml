@@ -3,3 +3,13 @@ toolbarMode = "minimal"
 
 [browser]
 gatherUsageStats = false
+
+[theme]
+base = "light"
+primaryColor = "#16233b"
+backgroundColor = "#f1f3ef"
+secondaryBackgroundColor = "#e4e8e2"
+textColor = "#16233b"
+font = "sans serif"
+borderColor = "#c5ccc6"
+baseRadius = "none"

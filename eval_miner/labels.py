@@ -88,7 +88,9 @@ def build(rec, judge, threshold=AUTO_THRESHOLD):
     return {
         "score": score,
         "pass": passed,
-        "reason": best["reason"],
+        "reason": best["reason"] if best["pass"] == passed else (
+            "user signals outvote the judge (" + ", ".join(v["source"] for v in votes if v["pass"] == passed)
+            + f"); judge said: {best['reason']}"),
         "judge": judge.id,
         "confidence": round(conf, 3),
         "route": "auto" if conf >= threshold else "human",

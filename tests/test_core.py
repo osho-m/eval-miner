@@ -347,3 +347,14 @@ def test_synth_is_deterministic_with_truth_and_drift():
     assert {"request served", "feedback"} <= {r["msg"] for r in a}
     _, late = synth.generate(400, 3, day=synth.DRIFT_DAY)
     assert "refund" not in {t["category"] for t in ta} and "refund" in {t["category"] for t in late}
+
+
+def test_retry_preamble_does_not_change_intent():
+    assert signals.expected_behavior("Let me rephrase: can you redo it?") == "clarify"
+    assert signals.estimate_difficulty("Let me rephrase: what is 2 + 3?") == "simple"
+
+
+def test_outvoted_judge_reason_names_the_signals():
+    lab = labels.build(_rec("Tell me a fun fact about owls.", "Owls hoot at night, mostly.", feedback="down",
+                            retried=True), judge.Judge())
+    assert not lab["pass"] and lab["reason"].startswith("user signals outvote the judge (thumbs_down, user_retried)")
