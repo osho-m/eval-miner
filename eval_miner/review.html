@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>eval-miner · review queue</title>
+<style>
+  :root { --bg:#fafaf9; --fg:#1c1917; --mute:#78716c; --line:#e7e5e4; --ok:#15803d; --bad:#b91c1c; --acc:#1d4ed8; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#1c1917; --fg:#f5f5f4; --mute:#a8a29e; --line:#44403c; --ok:#4ade80; --bad:#f87171; --acc:#93c5fd; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  header { display:flex; gap:1rem; align-items:baseline; padding:1rem 1.5rem; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  h1 { font-size:1.1rem; margin:0; }
+  #stats { color:var(--mute); font-variant-numeric:tabular-nums; }
+  select, button, input, textarea { font:inherit; color:inherit; background:transparent; border:1px solid var(--line); border-radius:6px; padding:.35rem .6rem; }
+  button { cursor:pointer; }
+  button.ok { border-color:var(--ok); color:var(--ok); }
+  button.bad { border-color:var(--bad); color:var(--bad); }
+  main { max-width:960px; margin:0 auto; padding:1rem 1.5rem 4rem; }
+  article { border:1px solid var(--line); border-radius:10px; padding:1rem; margin:1rem 0; }
+  .meta { color:var(--mute); font-size:.85rem; display:flex; gap:.75rem; flex-wrap:wrap; }
+  pre { white-space:pre-wrap; word-break:break-word; margin:.4rem 0 .8rem; padding:.6rem; border-left:3px solid var(--line); font:13px/1.45 ui-monospace, monospace; }
+  .label { font-weight:600; }
+  .pass { color:var(--ok); } .fail { color:var(--bad); }
+  .row { display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; margin-top:.6rem; }
+  .row input[type=number] { width:4.5rem; }
+  .row input[type=text] { flex:1; min-width:12rem; }
+  :focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
+  #empty { color:var(--mute); }
+</style>
+</head>
+<body>
+<header>
+  <h1>eval-miner review queue</h1>
+  <label>Status <select id="status">
+    <option>pending</option><option>approved</option><option>edited</option><option>rejected</option>
+  </select></label>
+  <span id="stats" aria-live="polite"></span>
+</header>
+<main id="list"><p id="empty">Loading…</p></main>
+<template id="tpl">
+  <article>
+    <div class="meta"><span class="id"></span><span class="cluster"></span><span class="reason"></span><span class="model"></span><span class="status"></span></div>
+    <div><strong>Prompt</strong><pre class="prompt"></pre></div>
+    <div><strong>Response</strong><pre class="response"></pre></div>
+    <div class="label"></div>
+    <div class="row">
+      <button class="ok approve">Approve</button>
+      <button class="bad reject">Reject</button>
+      <input type="number" class="score" min="1" max="5" aria-label="Score 1 to 5">
+      <input type="text" class="why" placeholder="Reason for edited label" aria-label="Reason">
+      <button class="edit">Save edit</button>
+    </div>
+  </article>
+</template>
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+  return r.json();
+}
+async function refreshStats() {
+  const s = await api('/api/stats');
+  $('#stats').textContent = `${s.pending} pending · ${s.approved} approved · ${s.edited} edited · ${s.rejected} rejected`;
+}
+async function review(id, body, el) {
+  try { await api(`/api/items/${encodeURIComponent(id)}/review`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
+  catch (e) { alert(e.message); return; }
+  el.remove(); refreshStats();
+  if (!$('#list article')) load();
+}
+async function load() {
+  const status = $('#status').value, list = $('#list');
+  const items = await api(`/api/items?status=${status}&limit=100`);
+  list.replaceChildren();
+  if (!items.length) { list.innerHTML = '<p id="empty">Nothing here.</p>'; return; }
+  for (const it of items) {
+    const el = $('#tpl').content.firstElementChild.cloneNode(true);
+    const lab = it.final_label || it.auto_label;
+    $('.id', el).textContent = it.id;
+    $('.cluster', el).textContent = `cluster ${it.cluster}`;
+    $('.reason', el).textContent = it.reason;
+    $('.model', el).textContent = `${it.record.model} via ${it.record.provider}`;
+    $('.status', el).textContent = it.status;
+    $('.prompt', el).textContent = it.record.prompt;
+    $('.response', el).textContent = it.record.response || '(empty)';
+    const l = $('.label', el);
+    l.textContent = `${lab.pass ? 'PASS' : 'FAIL'} · score ${lab.score} · ${lab.reason} (${lab.judge})`;
+    l.className = 'label ' + (lab.pass ? 'pass' : 'fail');
+    $('.score', el).value = lab.score;
+    $('.approve', el).onclick = () => review(it.id, { action: 'approve' }, el);
+    $('.reject', el).onclick = () => review(it.id, { action: 'reject' }, el);
+    $('.edit', el).onclick = () => review(it.id, { action: 'edit', label: { score: +$('.score', el).value, reason: $('.why', el).value } }, el);
+    list.append(el);
+  }
+}
+$('#status').onchange = load;
+refreshStats(); load();
+</script>
+</body>
+</html>

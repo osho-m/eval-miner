@@ -1,0 +1,22 @@
+[project]
+name = "eval-miner"
+version = "0.1.0"
+description = "Turn LLM gateway logs into a versioned, human-reviewed eval dataset with regression tracking."
+requires-python = ">=3.11"
+dependencies = ["numpy>=1.26", "fastapi>=0.110", "uvicorn>=0.29", "httpx>=0.27"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+eval-miner = "eval_miner.cli:main"
+
+[tool.setuptools]
+packages = ["eval_miner"]
+
+[tool.setuptools.package-data]
+eval_miner = ["review.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
