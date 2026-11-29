@@ -44,10 +44,16 @@ def create_app(store: Store) -> FastAPI:
 
     @app.get("/api/items")
     def items(status: str | None = Query(default="pending"), limit: int = Query(50, ge=1, le=500),
-              offset: int = Query(0, ge=0)):
+              offset: int = Query(0, ge=0), category: str | None = None, difficulty: str | None = None):
         if status and status not in STATUSES:
             raise HTTPException(422, f"status must be one of {STATUSES}")
-        return store.list(status or None, limit, offset)
+        # The queue shows least-confident items first; other views group by category.
+        order = "confidence" if status == "pending" else "category"
+        return store.list(status or None, limit, offset, category, difficulty, order)
+
+    @app.get("/api/metrics")
+    def metrics():
+        return {"queue": store.stats(), "reviews": store.review_metrics()}
 
     @app.get("/api/items/{item_id}")
     def item(item_id: str):

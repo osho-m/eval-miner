@@ -10,12 +10,15 @@ log = logging.getLogger(__name__)
 DIM = 1024
 _WORD = re.compile(r"[a-z]+")
 _NUM = re.compile(r"\d+")
+_WORDNUM = re.compile(r"[a-z]+|\d+")
 
 
-def _features(text):
-    """Word unigrams + char 3-grams. Numbers collapse to one token so 12+30 and 55+7 look alike."""
-    t = _NUM.sub("0", text.lower())
-    words = _WORD.findall(t)
+def _features(text, keep_numbers=False):
+    """Word unigrams + char 3-grams. By default numbers collapse to one token so 12+30 and 55+7 look alike
+    (good for clustering); dedupe keeps them, so different questions of one template stay distinct."""
+    t = text.lower() if keep_numbers else _NUM.sub("0", text.lower())
+    word_re = _WORDNUM if keep_numbers else _WORD
+    words = word_re.findall(t)
     feats = [f"w:{w}" for w in words]
     for w in words:
         p = f"^{w}$"
@@ -27,11 +30,11 @@ def _bucket(feat):
     return int.from_bytes(hashlib.blake2b(feat.encode(), digest_size=4).digest(), "little") % DIM
 
 
-def hashed(texts):
+def hashed(texts, keep_numbers=False):
     """Hashed bag-of-features with sublinear tf and idf over the batch."""
     tf = np.zeros((len(texts), DIM), dtype=np.float64)
     for i, text in enumerate(texts):
-        for f in _features(text):
+        for f in _features(text, keep_numbers):
             tf[i, _bucket(f)] += 1.0
     tf = np.log1p(tf)
     df = (tf > 0).sum(axis=0)
@@ -62,3 +65,19 @@ def embed(texts, settings=None):
         except Exception as e:  # network, model missing, bad payload
             log.warning("ollama embed failed (%s); using hashed embeddings", e)
     return hashed(texts), "hashed-tfidf"
+
+
+def near_duplicates(new, existing, threshold=0.92):
+    """Indexes of `new` texts with cosine similarity > threshold to an existing text or an earlier kept new one.
+    Embedded together so idf weights are shared."""
+    if not new:
+        return set()
+    x = hashed(list(existing) + list(new), keep_numbers=True)
+    kept = list(x[:len(existing)])
+    dup = set()
+    for i, v in enumerate(x[len(existing):]):
+        if kept and float((np.asarray(kept) @ v).max()) > threshold:
+            dup.add(i)
+        else:
+            kept.append(v)
+    return dup

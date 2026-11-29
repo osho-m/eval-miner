@@ -1,0 +1,37 @@
+name: CI
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: pytest
+      - name: Simulation smoke (3 days)
+        run: python -m eval_miner --data-dir /tmp/sim simulate --days 3 --per-day 300
+
+  compose-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --build --wait api dashboard
+      - run: curl -fsS localhost:8077/healthz && curl -fsS localhost:8501/_stcore/health
+      - name: One nightly run inside the image
+        run: >-
+          docker compose run --rm nightly sh -c
+          "python -m eval_miner synth --out /logs/ci.jsonl -n 200 && python -m eval_miner nightly /logs/ci.jsonl"
+      - if: failure()
+        run: docker compose logs
+      - run: docker compose down -v

@@ -33,14 +33,14 @@
 <header>
   <h1>eval-miner review queue</h1>
   <label>Status <select id="status">
-    <option>pending</option><option>approved</option><option>edited</option><option>rejected</option>
+    <option>pending</option><option>auto</option><option>approved</option><option>edited</option><option>rejected</option>
   </select></label>
   <span id="stats" aria-live="polite"></span>
 </header>
 <main id="list"><p id="empty">Loading…</p></main>
 <template id="tpl">
   <article>
-    <div class="meta"><span class="id"></span><span class="cluster"></span><span class="reason"></span><span class="model"></span><span class="status"></span></div>
+    <div class="meta"><span class="id"></span><span class="cluster"></span><span class="reason"></span><span class="model"></span><span class="status"></span><span class="conf"></span></div>
     <div><strong>Prompt</strong><pre class="prompt"></pre></div>
     <div><strong>Response</strong><pre class="response"></pre></div>
     <div class="label"></div>
@@ -62,7 +62,7 @@ async function api(path, opts) {
 }
 async function refreshStats() {
   const s = await api('/api/stats');
-  $('#stats').textContent = `${s.pending} pending · ${s.approved} approved · ${s.edited} edited · ${s.rejected} rejected`;
+  $('#stats').textContent = `${s.pending} pending · ${s.auto} auto · ${s.approved} approved · ${s.edited} edited · ${s.rejected} rejected`;
 }
 async function review(id, body, el) {
   try { await api(`/api/items/${encodeURIComponent(id)}/review`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
@@ -79,8 +79,9 @@ async function load() {
     const el = $('#tpl').content.firstElementChild.cloneNode(true);
     const lab = it.final_label || it.auto_label;
     $('.id', el).textContent = it.id;
-    $('.cluster', el).textContent = `cluster ${it.cluster}`;
-    $('.reason', el).textContent = it.reason;
+    $('.cluster', el).textContent = it.category;
+    $('.reason', el).textContent = `${it.difficulty} · expects ${lab.expected_behavior}`;
+    $('.conf', el).textContent = `confidence ${it.confidence.toFixed(2)}`;
     $('.model', el).textContent = `${it.record.model} via ${it.record.provider}`;
     $('.status', el).textContent = it.status;
     $('.prompt', el).textContent = it.record.prompt;

@@ -1,31 +1,43 @@
-"""SQLite review store. WAL mode so the API and CLI can share it safely."""
+"""SQLite review store. WAL mode so the API, dashboard and nightly job can share it safely."""
 import json
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
-STATUSES = ("pending", "approved", "edited", "rejected")
-ACCEPTED = ("approved", "edited")
+STATUSES = ("pending", "auto", "approved", "edited", "rejected")
+ACCEPTED = ("auto", "approved", "edited")
+HUMAN = ("approved", "edited", "rejected")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
     id TEXT PRIMARY KEY,
-    cluster INTEGER NOT NULL,
-    reason TEXT NOT NULL,
-    record TEXT NOT NULL,          -- redacted record JSON
-    auto_label TEXT NOT NULL,      -- judge output JSON
+    category TEXT NOT NULL DEFAULT 'unknown',
+    difficulty TEXT NOT NULL DEFAULT 'simple',
+    record TEXT NOT NULL,          -- redacted, annotated record JSON
+    auto_label TEXT NOT NULL,      -- labels.build output JSON (incl. confidence and votes)
+    confidence REAL NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'pending',
-    final_label TEXT,              -- reviewer label JSON (approved = auto_label copy)
+    final_label TEXT,              -- accepted label JSON
     note TEXT,
     reviewer TEXT,
+    created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS items_status ON items(status);
+CREATE TABLE IF NOT EXISTS reviews (  -- every human decision, for throughput and inter-annotator agreement
+    item_id TEXT NOT NULL,
+    reviewer TEXT NOT NULL,
+    action TEXT NOT NULL,
+    pass INTEGER,                  -- reviewer's pass/fail verdict (NULL for reject)
+    auto_pass INTEGER NOT NULL,    -- what the auto label said
+    at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS reviews_item ON reviews(item_id);
 """
 
 
 def _now():
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 class Store:
@@ -45,18 +57,25 @@ class Store:
         finally:
             c.close()
 
-    def upsert(self, item, label):
-        """Insert new item, or refresh its auto label. Never clobbers a human decision."""
-        rec = {k: v for k, v in item.items() if k not in ("cluster", "reason")}
+    def upsert(self, rec, label, now=None):
+        """Insert, or refresh the auto label of an item no human has touched. Auto-routed items are accepted."""
+        now = now or _now()
+        status = "auto" if label.get("route") == "auto" else "pending"
+        final = json.dumps(label) if status == "auto" else None
         with self._conn() as c:
             c.execute(
-                """INSERT INTO items (id, cluster, reason, record, auto_label, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?)
-                   ON CONFLICT(id) DO UPDATE SET cluster=excluded.cluster, reason=excluded.reason,
-                     record=excluded.record, auto_label=excluded.auto_label, updated_at=excluded.updated_at
-                   WHERE items.status = 'pending'""",
-                (item["id"], item["cluster"], item["reason"], json.dumps(rec), json.dumps(label), _now()),
+                """INSERT INTO items (id, category, difficulty, record, auto_label, confidence, status, final_label,
+                                      reviewer, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(id) DO UPDATE SET category=excluded.category, difficulty=excluded.difficulty,
+                     record=excluded.record, auto_label=excluded.auto_label, confidence=excluded.confidence,
+                     status=excluded.status, final_label=excluded.final_label, updated_at=excluded.updated_at
+                   WHERE items.status IN ('pending', 'auto')""",
+                (rec["id"], label.get("category", "unknown"), label.get("difficulty", "simple"), json.dumps(rec),
+                 json.dumps(label), label.get("confidence", 0.0), status, final,
+                 "auto" if status == "auto" else None, now, now),
             )
+        return status
 
     @staticmethod
     def _row(r):
@@ -70,11 +89,19 @@ class Store:
             r = c.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
         return self._row(r) if r else None
 
-    def list(self, status=None, limit=50, offset=0):
-        q, args = "SELECT * FROM items", []
-        if status:
-            q, args = q + " WHERE status = ?", [status]
-        q += " ORDER BY cluster, id LIMIT ? OFFSET ?"
+    def ids(self):
+        with self._conn() as c:
+            return {r[0] for r in c.execute("SELECT id FROM items")}
+
+    def list(self, status=None, limit=50, offset=0, category=None, difficulty=None, order="cluster"):
+        q, args = "SELECT * FROM items WHERE 1=1", []
+        for col, val in (("status", status), ("category", category), ("difficulty", difficulty)):
+            if val:
+                q += f" AND {col} = ?"
+                args.append(val)
+        # The review queue shows the least certain items first.
+        q += " ORDER BY confidence, id" if order == "confidence" else " ORDER BY category, id"
+        q += " LIMIT ? OFFSET ?"
         with self._conn() as c:
             return [self._row(r) for r in c.execute(q, [*args, limit, offset])]
 
@@ -83,22 +110,33 @@ class Store:
         item = self.get(item_id)
         if item is None:
             return None
+        auto = item["auto_label"]
         if action == "approve":
-            status, final = "approved", item["auto_label"]
+            status, final = "approved", {**auto, "route": "human"}
         elif action == "edit":
             if not label:
                 raise ValueError("edit requires a label")
-            status, final = "edited", {**label, "judge": "human"}
+            status, final = "edited", {**auto, **label, "judge": "human", "route": "human"}
         elif action == "reject":
             status, final = "rejected", None
         else:
             raise ValueError(f"unknown action {action!r}")
+        reviewer = reviewer or "anonymous"
+        now = _now()
         with self._conn() as c:
             c.execute(
                 "UPDATE items SET status=?, final_label=?, note=?, reviewer=?, updated_at=? WHERE id=?",
-                (status, json.dumps(final) if final else None, note, reviewer, _now(), item_id),
+                (status, json.dumps(final) if final else None, note, reviewer, now, item_id),
+            )
+            c.execute(
+                "INSERT INTO reviews (item_id, reviewer, action, pass, auto_pass, at) VALUES (?, ?, ?, ?, ?, ?)",
+                (item_id, reviewer, action, None if final is None else int(final["pass"]), int(auto["pass"]), now),
             )
         return self.get(item_id)
+
+    def annotate(self, item_id, note):
+        with self._conn() as c:
+            c.execute("UPDATE items SET note=?, updated_at=? WHERE id=?", (note, _now(), item_id))
 
     def stats(self):
         with self._conn() as c:
@@ -111,6 +149,32 @@ class Store:
     def accepted(self):
         with self._conn() as c:
             rows = c.execute(
-                f"SELECT * FROM items WHERE status IN ({','.join('?' * len(ACCEPTED))}) ORDER BY id", ACCEPTED
+                f"SELECT * FROM items WHERE status IN ({','.join('?' * len(ACCEPTED))}) ORDER BY id", ACCEPTED  # noqa: S608 (placeholders only)
             ).fetchall()
         return [self._row(r) for r in rows]
+
+    def review_metrics(self):
+        """Reviewer throughput, human-vs-auto agreement, and pairwise inter-annotator agreement."""
+        with self._conn() as c:
+            rows = [dict(r) for r in c.execute("SELECT * FROM reviews ORDER BY at")]
+        by_reviewer, by_item = {}, {}
+        for r in rows:
+            by_reviewer[r["reviewer"]] = by_reviewer.get(r["reviewer"], 0) + 1
+            if r["pass"] is not None:
+                by_item.setdefault(r["item_id"], {})[r["reviewer"]] = r["pass"]
+        verdicts = [r for r in rows if r["pass"] is not None]
+        pairs = agree = 0
+        for votes in by_item.values():
+            v = list(votes.values())
+            for i in range(len(v)):
+                for k in range(i + 1, len(v)):
+                    pairs += 1
+                    agree += v[i] == v[k]
+        return {
+            "reviews": len(rows),
+            "by_reviewer": by_reviewer,
+            "human_auto_agreement": round(sum(r["pass"] == r["auto_pass"] for r in verdicts) / len(verdicts), 4)
+            if verdicts else None,
+            "inter_annotator_pairs": pairs,
+            "inter_annotator_agreement": round(agree / pairs, 4) if pairs else None,
+        }

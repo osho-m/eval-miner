@@ -1,128 +1,136 @@
 # eval-miner
 
-Turns LLM gateway logs into a versioned, human-reviewed eval dataset and tracks regressions against it.
+eval-miner turns production LLM logs into a growing eval dataset with no hand curation.
 
-It runs offline. The defaults are pure numpy plus a heuristic judge, so it needs no API keys, GPU, scipy or scikit-learn. Ollama is optional and is used for embeddings and the LLM judge when configured.
+Every night it reads new gateway logs and picks out the interactions worth keeping: failures, retries, thumbs-downs, prompt injections and requests it has never seen. It turns each one into a labeled test case with a rubric, assertions and an expected behavior. Labels it is confident about go straight into the dataset. The rest go to a human review queue. Each night ends with a new, versioned dataset, and any model or prompt can be checked against it for regressions.
 
-## Pipeline
+> In two weeks of simulated production traffic (7,000 requests), it built **336 test cases across 19 categories**. **74% were auto-labeled at 100% accuracy** against hidden ground truth, and the remaining 26% went to reviewers. It caught a degraded model: pass rate **−11.9 points**, **41 cases that used to pass now fail**, CI exit code 1.
+
+It runs offline on a laptop: pure numpy, no API keys, no GPU. Ollama is optional, used as the LLM judge or as a model to evaluate.
+
+## Architecture
 
 ```
-gateway JSONL logs
-   │  ingest    parse "request served" lines, redact PII (email, phone, Luhn-checked cards, API keys, IPs), dedupe
-   ▼
-records.jsonl
-   │  cluster   embed prompts (hashed TF-IDF or Ollama) → numpy k-means++ → k by silhouette
-   │            pick per cluster: representative (nearest centroid) + outlier (farthest)
-   │            plus global edges: errors, refusals, latency > 2×p95
-   ▼
-selected.jsonl
-   │  label     LLM-as-judge: score 1–5, pass ≥ 3, reason. Ollama JSON mode (temp 0, seed 0),
-   │            heuristic fallback, cached by sha256(judge|prompt|response)
-   ▼
-review.db (SQLite, WAL)  ◄── review API + page: approve / edit / reject
-   │  export    accepted items → datasets/vN.jsonl + vN.manifest.json (sha256, counts, coverage)
-   ▼
-datasets/vN
-   │  regress   run candidate on vN → judge → runs/vN/<run_id>.json → diff against previous run
-   ▼
-exit 1 if pass rate drops > 5 pts or any cluster (n ≥ 3) drops > 20 pts
+gateway JSON logs ─┐                                     nightly (cron / Task Scheduler / compose loop)
+OTel trace export ─┼─► ingest ─► annotate ─► sample ─► cluster ─► label ─► route ─► export ─► regress
+SQLite log table ──┘   redact     signals    3 modes   DBSCAN     judge    auto ▸ dataset   vN.jsonl   any endpoint
+                       dedupe     difficulty           names      rubric   human ▸ queue    manifest   exit 1 on drop
+                       feedback   behavior             novelty    asserts         │
+                                                                                  ▼
+                                                     review API + page   ·   Streamlit dashboard
 ```
 
-| Module | Role |
+| Stage | What it does | Module |
+|---|---|---|
+| **Ingest** | Reads gateway `request served` lines, OpenTelemetry `gen_ai.*` spans, or a SQLite table, all into one schema: prompt, system prompt, response, model, feature, latency, tokens, session, feedback. Redacts PII (email, phone, Luhn-checked card numbers, API keys, IPs) before anything is stored. Dedupes, merges separate `feedback` events (up, down, edited) onto their request, and keeps a watermark so each night reads only new lines. | `ingest.py`, `redact.py` |
+| **Annotate** | Detects retries: a similar prompt in the same session within 3 minutes. Flags errors, refusals, slow responses (over 2× p95), unusually long or short responses, thumbs-down, edits and injection attempts. Rates difficulty (simple, moderate, hard, adversarial) and the expected behavior (answer, refuse, clarify). | `signals.py` |
+| **Sample** | Three modes. `uniform` is a random baseline. `stratified` keeps every feature × model × status segment. `signal` gives more weight to thumbs-down, retries, errors and injections. | `sampling.py` |
+| **Cluster** | Hashed TF-IDF embeddings, then cosine DBSCAN; anything outside a cluster is a **novel** request. Clusters get names from their distinctive words. Each night's sample is clustered together with existing cases, so category names stay stable from one night to the next. | `embed.py`, `cluster.py` |
+| **Label** | Votes from a heuristic judge, N runs of an LLM judge (optional) and user signals are combined into a confidence score (below). Each case gets a 1–5 quality score, expected behavior, rubric, `must_contain` and `must_not_contain` assertions, difficulty, category and a reference answer. | `judge.py`, `labels.py` |
+| **Route** | Confidence ≥ 0.75 is accepted automatically. Anything lower goes to the human queue, least confident first. | `labels.py`, `store.py` |
+| **Dedupe + coverage** | Skips any candidate with cosine similarity > 0.92 to an existing case (numbers count, so *12 + 30* and *55 + 7* stay distinct). Spends the labeling budget round-robin, thinnest category first, capped at 50 cases per category. | `embed.py`, `pipeline.py` |
+| **Export** | Writes immutable `datasets/vN.jsonl` plus a manifest: sha256, counts by category, difficulty and behavior, auto vs human labels, 30-day freshness, coverage. | `export.py` |
+| **Regress** | Runs any candidate against vN and scores every case on three metrics: quality, assertions and behavior. Reports pass rates by category and difficulty, diffs against the previous run, and exits 1 on a regression. | `regress.py` |
+| **Curate** | A FastAPI review API with a single-page review queue, and a Streamlit dashboard (growth, explorer, queue with similar cases, eval runs, reviewer agreement). | `api.py`, `dashboard.py` |
+
+## How a label earns trust
+
+Several independent sources vote pass or fail. Each vote has a weight:
+
+| Voter | Weight |
 |---|---|
-| `ingest.py`, `redact.py` | Normalise log lines and redact before anything touches disk |
-| `embed.py`, `cluster.py`, `sample.py` | Embeddings, k-means, sample selection |
-| `judge.py` | Rubric, Ollama judge, heuristic fallback, cache |
-| `store.py`, `api.py`, `review.html` | Review queue (SQLite + FastAPI + one static page) |
-| `export.py` | Immutable dataset versions with hash verification on load |
-| `regress.py` | Candidate runners, scoring, run diff |
-| `pipeline.py`, `cli.py` | Restartable stages, one data dir |
+| Heuristic judge | 4 × its certainty. Certainty is 0.95 when it can verify the answer (arithmetic, a prompt-injection leak, an empty reply) and 0.35 when it can only say "looks on-topic". |
+| Each LLM judge run | 2 × 0.6. Run 1 is greedy; later runs sample at temperature 0.7, so agreement between runs shows how stable the verdict is. |
+| Thumbs up/down | 2 |
+| User retried / edited the answer | 1 (fail) |
+
+```
+confidence = |Σ pass weights − Σ fail weights| / (Σ all weights + 1)
+```
+
+The `+1` prior means a single weak voter can never auto-accept. Voters that disagree cancel each other out. For example, a verifiably correct answer that the user still retried goes to a human.
 
 ## Quick start
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\pip install -r requirements.txt
-.venv\Scripts\python -m eval_miner demo            # whole chain on 300 synthetic requests
-.venv\Scripts\python -m pytest                     # 40 tests, ~4 s, offline
+.venv\Scripts\pip install -r requirements-dev.txt
+.venv\Scripts\python -m pytest                                        # 67 tests, ~7 s, offline
+.venv\Scripts\python -m eval_miner --data-dir data/sim simulate        # 14 simulated days, ~10 s
+.venv\Scripts\python -m eval_miner --data-dir data/sim dashboard       # http://localhost:8501
 ```
 
-Stage by stage:
+Real logs, one night:
 
 ```powershell
-python -m eval_miner synth --out logs/synthetic.jsonl -n 300
-python -m eval_miner ingest logs/synthetic.jsonl
-python -m eval_miner cluster
-python -m eval_miner label
-python -m eval_miner serve                          # http://127.0.0.1:8077 to review
-python -m eval_miner export
-python -m eval_miner regress --candidate replay     # first run = baseline
-python -m eval_miner regress --candidate ollama:qwen2.5:0.5b
+python -m eval_miner nightly gateway.jsonl otel:traces.json "sqlite:logs.db?table=llm_logs" --candidate replay
 ```
 
-`regress` exits 1 on a regression, so it can gate CI.
+Each stage also runs on its own: `ingest`, `sample --mode stratified`, `cluster`, `label`, `export`, `regress`, `serve`.
+
+### Evaluating a model
+
+```powershell
+python -m eval_miner regress --candidate replay                                   # baseline: logged responses
+python -m eval_miner regress --candidate ollama:qwen2.5:0.5b                      # local model
+$env:EVAL_MINER_API_KEY="..."; python -m eval_miner regress --candidate "openai:http://localhost:8000/v1#balanced"
+```
+
+The `openai:` candidate works with any OpenAI-compatible endpoint, including [self-healing-llm-gateway](https://github.com/osho-m/self-healing-llm-gateway).
+
+### Scheduling
+
+- **Docker:** `docker compose up -d` starts the nightly loop, the review API (`:8077`) and the dashboard (`:8501`). `--profile llm` also starts Ollama for the judge. CI builds the image and smoke-tests the stack.
+- **Windows:** `scripts\register-nightly-task.ps1` registers a Task Scheduler job that runs `scripts\nightly.ps1` at 02:00.
+- **cron:** `0 2 * * * cd /srv/eval-miner && .venv/bin/python -m eval_miner nightly /var/log/gateway/*.jsonl --candidate replay`
 
 ### Configuration (env)
 
 | Var | Default | Effect |
 |---|---|---|
-| `EVAL_MINER_DATA` | `data` | Working dir (`--data-dir` overrides) |
-| `EVAL_MINER_JUDGE_MODEL` | empty | Ollama model for the judge; empty = heuristic |
-| `EVAL_MINER_EMBED_MODEL` | empty | Ollama embedding model; empty = hashed TF-IDF |
+| `EVAL_MINER_DATA` | `data` | Working directory (`--data-dir` overrides it) |
+| `EVAL_MINER_JUDGE_MODEL` | empty | Ollama model for the LLM judge. Empty means heuristic only. |
+| `EVAL_MINER_JUDGE_RUNS` | `3` | LLM judge samples per case |
+| `EVAL_MINER_EMBED_MODEL` | empty | Ollama embedding model. Empty means hashed TF-IDF. |
+| `EVAL_MINER_API_KEY` | empty | Bearer token for `openai:` candidates |
 | `OLLAMA_URL` | `http://localhost:11434` | |
-| `EVAL_MINER_TIMEOUT_S` | `60` | Ollama request timeout |
 
-Any Ollama failure falls back to the offline path and is logged. Judge fallbacks are not cached, so the next run retries the LLM.
+Any Ollama failure falls back to the offline path and is logged. A failed judge call is never cached, so it is retried the next night.
 
-### Candidates for `regress`
+## Results: 14 simulated days
 
-- `replay`: the logged reference response. Use it as the baseline.
-- `ollama:<model>`: regenerate each prompt locally (temp 0, seed 0).
-- `degrade:<rate>`: deterministic synthetic degradation (wrong final number or a refusal). Use it to test the alarm.
+`python -m eval_miner simulate` generates 500 requests per day in the [self-healing-llm-gateway](https://github.com/osho-m/self-healing-llm-gateway) log format. The traffic covers 12 categories, including prompt injections, ambiguous requests and one-off novel prompts. Around 30% of responses are bad, and users react to them with feedback and retries. A new category (refund questions) appears on day 7. The generator writes ground truth to a separate file. The pipeline never reads that file; only the scorer does.
 
-## API
-
-| Method | Path | |
+| | seed 7 | seed 11 (held out) |
 |---|---|---|
-| GET | `/` | Review page |
-| GET | `/healthz` | Liveness |
-| GET | `/api/stats` | Counts by status |
-| GET | `/api/items?status=pending&limit=50&offset=0` | Queue |
-| GET | `/api/items/{id}` | One item |
-| POST | `/api/items/{id}/review` | `{"action": "approve" \| "edit" \| "reject", "label": {"score": 1-5, "reason": "..."}, "note": "...", "reviewer": "..."}` |
+| Test cases / categories | **336 / 19** | 334 / 19 |
+| Auto-labeled → accuracy vs truth | 249 (74%) → **100%** | 245 (73%) → 100% |
+| Human-routed → auto label would have been right | 87 → 88.5% | 89 → 88.8% |
+| Final label accuracy (after simulated reviewers) | 97.9% | 98.2% |
+| Category purity / novel prompts isolated | 100% / 8 of 8 | 100% / 8 of 8 |
+| Difficulty / expected-behavior accuracy | 95.8% / 98.2% | 95.5% / 97.9% |
+| Day-7 drift category in dataset | 50 cases (cap) | 50 cases (cap) |
+| Inter-annotator agreement (2 simulated reviewers) | 91.3% | 89.7% |
+| `degrade:0.3` vs `replay` | **−11.9 pts, 41 new failures, flagged** | −10.2 pts, 34 new failures, flagged |
 
-Re-running `label` refreshes auto labels on pending items only. It never overwrites a human decision.
+**Growth** (cases per night, seed 7): 49 → 103 → 166 → 216 → 247 → 264 → 269 → 284 → 299 → 321 → 334 → 335 → 336. Growth flattens once each category reaches its cap and new traffic is mostly near-duplicates of existing cases. The refund category is the exception: it starts filling on day 7, as soon as it shows up. The dataset holds more negative cases (208) than positive ones (128) because signal sampling deliberately looks for failures.
 
-## Results (synthetic demo, 300 requests, seed 7)
+**Live LLM judge.** `qwen2.5:0.5b` through Ollama, 3 runs per item. The 0.5B judge is weak on its own: it gives stub code 5/5. Its value is as an extra vote that agrees or disagrees with the heuristic, not as a standalone grader.
 
-| Stage | Result |
-|---|---|
-| Ingest | 313 lines → 300 records, 13 noise lines skipped, 0 dupes |
-| PII redacted | 110 email, 58 phone, 54 card, 54 key, 54 IP. No raw `@example.com` left on disk (tested) |
-| Cluster | hashed TF-IDF, k = 9 (silhouette 0.70), 9/9 clusters covered |
-| Selected for review | 58: 9 representative, 9 outlier, 16 refusal, 14 error, 10 latency |
-| Heuristic labels | 25 pass / 33 fail (the edge sampling deliberately over-weights failures) |
-| Baseline `replay` | pass rate 43.1 %, mean score 2.67 |
-| `degrade:0.3` | pass rate 29.3 %, **flagged**: −13.8 pts overall, 4 clusters dropped > 20 pts, exit 1 |
-| Scale | 5 000 requests end to end in ~15 s on a laptop CPU |
+### What these numbers do and don't show
 
-Judge check on 29 items: `qwen2.5:0.5b` (Ollama) agreed with the heuristic on pass/fail **79 %** of the time, at about 2.5 s per item. The small model gave stub code (`return x`) a 5/5, which the heuristic catches. This is why every label goes through the human queue before export.
+- **The heuristic judge and the traffic generator come from the same design**, so 100% auto-label accuracy is an upper bound. On real traffic, expect the heuristic to verify fewer cases and more of them to go to humans. That is the routing working as intended, not a failure. The difficulty and behavior rules were tuned on seed 7 and checked on seed 11, which is why both are reported.
+- **Simulated reviewers** are the ground truth plus noise (95% and 90% accurate). They test the queue mechanics and the agreement metrics, not real human behavior.
+- `eps = 0.55` for clustering was chosen by sweeping held-out seeds. Above about 0.55, DBSCAN chaining starts merging unrelated topics.
 
 ## Design notes
 
-- **Redact first.** PII is stripped during ingest, so no later file, DB row or dataset ever holds it. Cards must pass a Luhn check, so ordinary long IDs survive. Ambiguous 13-digit runs get redacted as phones, which errs toward leaking less.
-- **No scipy.** k-means++ and silhouette are about 60 lines of numpy. Silhouette keeps rising on templated traffic, so the tool takes the smallest k within 5 % of the best score instead of the largest k.
-- **SQLite for review state.** The API and CLI write concurrently and need atomic status changes. JSONL would need hand-rolled locking.
-- **Immutable versions.** Files are created in exclusive (`x`) mode, `load()` re-hashes and refuses tampered files, and an export with identical content returns the existing version instead of bumping N.
-- **Comparable runs.** `compare()` refuses runs made on different dataset hashes. Each run also records the judge id, so a judge change is visible in the run.
+- **Redact first.** PII is removed at ingest, so nothing on disk downstream, including the dataset and the review DB, ever holds it. Tests check that no raw email reaches any dataset file.
+- **No scipy or scikit-learn.** DBSCAN, k-means++, silhouette and TF-IDF are each a few dozen lines of numpy, because Windows App Control blocks those wheels on the dev machine.
+- **SQLite in WAL mode** holds review state. The nightly job, the API and the dashboard write to it at the same time and need atomic status changes. Every human decision is also written to a `reviews` table, which feeds the throughput and agreement metrics.
+- **Immutable versions.** Dataset files are created in exclusive mode, `load()` recomputes the sha256 and rejects tampered files, and an export with unchanged content returns the existing version instead of creating a new one.
+- **Runs are compared like for like.** `compare()` refuses runs made on different dataset hashes, and every run records its judge id.
 
 ## Using real gateway logs
 
-`self-healing-llm-gateway` can log the payload when you set `GATEWAY_LOG_PAYLOADS=true`. Each `request served` line then carries the caller's `messages` and the `response`, with each field capped at 8 000 chars. The flag is off by default because those logs hold raw user content. eval-miner redacts on ingest, but the gateway's own log store does not, so set retention there to match.
-
-```powershell
-$env:GATEWAY_LOG_PAYLOADS="true"; uvicorn app.main:app > gateway.log
-python -m eval_miner ingest gateway.log
-```
-
-Checked locally: 30 requests through the gateway app → 30 records, 31 non-request lines skipped, k = 5 for the 5 prompt types, emails redacted.
+Turn on payload logging in the gateway with `GATEWAY_LOG_PAYLOADS=true` (this also requires `GATEWAY_LOG_JSON=true`). Each `request served` line then includes `messages` and `response`, each capped at 8,000 characters. The flag is off by default because those logs hold raw user content. eval-miner redacts PII on ingest, but the gateway's own log store does not, so set its retention to match.

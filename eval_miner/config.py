@@ -11,6 +11,7 @@ class Settings:
     judge_model: str  # empty -> heuristic judge only
     embed_model: str  # empty -> hashed n-gram embeddings
     timeout_s: float
+    judge_runs: int = 3  # LLM judge samples per item; agreement feeds confidence
 
 
 def load():
@@ -20,4 +21,5 @@ def load():
         judge_model=os.environ.get("EVAL_MINER_JUDGE_MODEL", ""),
         embed_model=os.environ.get("EVAL_MINER_EMBED_MODEL", ""),
         timeout_s=float(os.environ.get("EVAL_MINER_TIMEOUT_S", "60")),
+        judge_runs=int(os.environ.get("EVAL_MINER_JUDGE_RUNS", "3")),
     )

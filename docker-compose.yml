@@ -1,0 +1,59 @@
+# Full pipeline: nightly miner + review API + curation dashboard (+ optional local LLM judge).
+#   docker compose up -d                 # heuristic judge, offline
+#   docker compose --profile llm up -d   # adds Ollama; set EVAL_MINER_JUDGE_MODEL to use it
+# The log store is the shared ./logs folder: point the gateway's JSON logs (GATEWAY_LOG_PAYLOADS=true) at it.
+x-app: &app
+  build: .
+  image: eval-miner:local
+  volumes:
+    - ./logs:/logs
+    - miner-data:/data
+  environment:
+    EVAL_MINER_DATA: /data
+    OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
+    EVAL_MINER_JUDGE_MODEL: ${EVAL_MINER_JUDGE_MODEL:-}
+
+services:
+  nightly:
+    <<: *app
+    # Seeds one day of synthetic traffic if ./logs is empty, then runs the pipeline every NIGHTLY_INTERVAL_S.
+    command:
+      - sh
+      - -c
+      - |
+        ls /logs/*.jsonl >/dev/null 2>&1 || python -m eval_miner synth --out /logs/day00.jsonl
+        while true; do
+          python -m eval_miner nightly /logs/*.jsonl --candidate replay || echo "nightly: regression or error"
+          sleep $${NIGHTLY_INTERVAL_S:-86400}
+        done
+    restart: unless-stopped
+
+  api:
+    <<: *app
+    command: ["python", "-m", "eval_miner", "serve", "--host", "0.0.0.0", "--port", "8077"]
+    ports: ["8077:8077"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8077/healthz')"]
+      interval: 10s
+      retries: 5
+    restart: unless-stopped
+
+  dashboard:
+    <<: *app
+    command: ["python", "-m", "streamlit", "run", "eval_miner/dashboard.py", "--server.port", "8501",
+              "--server.address", "0.0.0.0", "--server.headless", "true", "--", "--data-dir", "/data"]
+    ports: ["8501:8501"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health')"]
+      interval: 10s
+      retries: 5
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["llm"]
+    volumes: [ollama:/root/.ollama]
+
+volumes:
+  miner-data:
+  ollama:

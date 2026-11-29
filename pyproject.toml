@@ -1,12 +1,13 @@
 [project]
 name = "eval-miner"
-version = "0.1.0"
-description = "Turn LLM gateway logs into a versioned, human-reviewed eval dataset with regression tracking."
+version = "0.2.0"
+description = "Mine production LLM logs into a labeled, versioned, self-growing eval dataset with regression tracking."
 requires-python = ">=3.11"
-dependencies = ["numpy>=1.26", "fastapi>=0.110", "uvicorn>=0.29", "httpx>=0.27"]
+dependencies = ["numpy>=1.26", "fastapi>=0.110", "uvicorn>=0.29", "httpx>=0.27", "streamlit>=1.40", "pandas>=2.0",
+                "altair>=5.0"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "ruff>=0.6"]
 
 [project.scripts]
 eval-miner = "eval_miner.cli:main"
@@ -20,3 +21,15 @@ eval_miner = ["review.html"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+filterwarnings = ["ignore::DeprecationWarning:starlette.*", "ignore::DeprecationWarning:fastapi.*"]
+
+[tool.ruff]
+line-length = 140
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S"]
+ignore = ["S101", "S311", "B905", "S603"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "B"]
