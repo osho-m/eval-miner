@@ -229,3 +229,79 @@ def test_cli(tmp_path, monkeypatch):
     assert main([*d, "regress"]) == 0
     assert main([*d, "regress", "--candidate", "replay"]) == 0
     assert main([*d, "regress", "--candidate", "degrade:0.9"]) == 1
+
+
+# ---------------------------------------------------------------- review fixes
+
+def test_numeric_assertions_match_whole_numbers():
+    assert regress.contains("It is 5.", "5") and not regress.contains("It is 15.", "5")
+    assert not regress.contains("about 5.5 units", "5") and regress.contains("Bonjour!", "bonjour")
+    j = Judge()
+    assert not regress.score({**ROW, "must_not_contain": []}, "It is 15.", j)["metrics"]["assertions"]
+
+
+def test_review_api_token(store):
+    c = TestClient(create_app(store, token="s3cret"))
+    body = {"action": "approve"}
+    assert c.get("/api/items").status_code == 200  # reads stay open
+    assert c.post("/api/items/r1/review", json=body).status_code == 401
+    assert c.post("/api/items/r1/review", json=body, headers={"Authorization": "Bearer nope"}).status_code == 401
+    assert c.post("/api/items/r1/review", json=body, headers={"Authorization": "Bearer s3cret"}).status_code == 200
+
+
+def test_watermark_compares_times_not_strings(tmp_path):
+    from eval_miner import ingest
+    p = tmp_path / "l.jsonl"
+    rows = [{"msg": "request served", "request_id": "a", "prompt": "x", "ts": "2026-11-01T10:00:00Z"},
+            {"msg": "request served", "request_id": "b", "prompt": "y", "ts": "2026-11-01T09:00:00-02:00"}]
+    p.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+    # 09:00-02:00 is 11:00Z, so it is newer than the 10:30Z watermark even though it sorts lower as a string.
+    recs, stats = ingest.ingest([p], since="2026-11-01T10:30:00+00:00")
+    assert [r["id"] for r in recs] == ["b"] and stats["old"] == 1
+
+
+def test_late_feedback_pulls_auto_case_back_to_review(tmp_path):
+    from eval_miner import config
+    p = pipeline.Paths(tmp_path)
+    settings = config.load()
+    req = {"msg": "request served", "request_id": "q1", "ts": "2026-11-01T10:00:00+00:00",
+           "prompt": "What is 2 + 3?", "response": "2 + 3 = 5.", "feature": "calc"}
+    (tmp_path / "d1.jsonl").write_text(json.dumps(req) + "\n", encoding="utf-8")
+    pipeline.run_ingest(p, [tmp_path / "d1.jsonl"], settings=settings)
+    store = Store(p.db)
+    rec = json.loads((tmp_path / "records.jsonl").read_text().splitlines()[0])
+    rec["category"] = "math"
+    from eval_miner import labels
+    store.upsert(rec, labels.build(rec, Judge()))
+    assert store.get("q1")["status"] == "auto"  # verified arithmetic, no user signal yet
+    fb = {"msg": "feedback", "request_id": "q1", "value": "down", "ts": "2026-11-02T08:00:00+00:00"}
+    (tmp_path / "d2.jsonl").write_text(json.dumps(fb) + "\n", encoding="utf-8")
+    stats = pipeline.run_ingest(p, [tmp_path / "d1.jsonl", tmp_path / "d2.jsonl"], settings=settings)
+    item = store.get("q1")
+    assert stats["late_feedback_relabeled"] == 1 and item["record"]["feedback"] == "down"
+    assert item["status"] == "pending"  # correct answer + unhappy user: a person decides
+    again = pipeline.run_ingest(p, [tmp_path / "d1.jsonl", tmp_path / "d2.jsonl"], settings=settings)
+    assert again["late_feedback_relabeled"] == 0  # not re-applied once past the watermark
+
+
+def test_balanced_anchors_cover_every_category(tmp_path):
+    s = Store(tmp_path / "r.db")
+    for i in range(60):
+        s.upsert(_rec(i, category="aaa"), _label(category="aaa"))
+    s.upsert(_rec(99, category="zzz"), _label(category="zzz"))
+    picked = pipeline.balanced_anchors(s, total=30, per_category=25)
+    assert {it["category"] for it in picked} == {"aaa", "zzz"} and len(picked) == 26
+
+
+def test_near_duplicates_scale():
+    import random
+    import time
+
+    from eval_miner.embed import near_duplicates
+    r = random.Random(0)
+    vocab = [f"w{k}" for k in range(5000)]
+    existing = [" ".join(r.sample(vocab, 12)) for _ in range(3000)]
+    new = [" ".join(r.sample(vocab, 12)) for _ in range(200)] + [existing[5]]
+    t = time.perf_counter()
+    dup = near_duplicates(new, existing)
+    assert dup == {200} and time.perf_counter() - t < 10

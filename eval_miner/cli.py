@@ -94,7 +94,7 @@ def main(argv=None):
     if args.cmd == "synth":
         _print({"written": synth.write(args.out, args.n, args.seed, args.day, args.truth), "path": args.out})
     elif args.cmd == "ingest":
-        _print(pipeline.run_ingest(p, args.sources, incremental=not args.all))
+        _print(pipeline.run_ingest(p, args.sources, incremental=not args.all, settings=settings))
     elif args.cmd == "sample":
         _print(pipeline.run_sample(p, args.mode, args.n, args.seed))
     elif args.cmd == "cluster":

@@ -134,6 +134,25 @@ class Store:
             )
         return self.get(item_id)
 
+    def apply_feedback(self, item_id, values):
+        """Fold late user feedback into a stored record. Returns the item if it is still machine-owned
+        (pending/auto) and should be re-labeled, else None (unknown id, or a human already decided)."""
+        item = self.get(item_id)
+        if item is None:
+            return None
+        rec = item["record"]
+        if "down" in values:
+            rec["feedback"] = "down"
+        elif "up" in values and rec.get("feedback") is None:
+            rec["feedback"] = "up"
+        rec["edited"] = bool(rec.get("edited")) or "edited" in values
+        for flag, on in (("thumbs_down", rec.get("feedback") == "down"), ("edited", rec["edited"])):
+            if on and flag not in rec.setdefault("flags", []):
+                rec["flags"].append(flag)
+        with self._conn() as c:
+            c.execute("UPDATE items SET record=?, updated_at=? WHERE id=?", (json.dumps(rec), _now(), item_id))
+        return {**item, "record": rec} if item["status"] in ("pending", "auto") else None
+
     def annotate(self, item_id, note):
         with self._conn() as c:
             c.execute("UPDATE items SET note=?, updated_at=? WHERE id=?", (note, _now(), item_id))

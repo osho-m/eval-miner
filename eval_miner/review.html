@@ -55,7 +55,12 @@
 </template>
 <script>
 const $ = (s, el = document) => el.querySelector(s);
-async function api(path, opts) {
+// Optional write token: open the page once as /?token=... and it is kept in this browser.
+const qs = new URLSearchParams(location.search);
+if (qs.get('token')) { localStorage.setItem('evalMinerToken', qs.get('token')); history.replaceState(null, '', '/'); }
+async function api(path, opts = {}) {
+  const t = localStorage.getItem('evalMinerToken');
+  if (t && opts.method === 'POST') opts.headers = { ...(opts.headers || {}), Authorization: `Bearer ${t}` };
   const r = await fetch(path, opts);
   if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
   return r.json();

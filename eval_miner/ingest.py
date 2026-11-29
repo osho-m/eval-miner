@@ -146,17 +146,38 @@ def source_lines(spec):
     return read_jsonl(spec)
 
 
+def ts_key(ts):
+    """Comparable UTC datetime for an ISO timestamp ('Z', offsets and naive all work), or None."""
+    if not ts:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+
+
 def ingest(sources, since=None):
-    """Read sources, return (records, stats). Dedupes by id, merges feedback events, skips ts <= since."""
+    """Read sources, return (records, stats). Dedupes by id, merges feedback events, skips ts <= since.
+
+    Feedback that arrives after its request was ingested on an earlier night comes back in
+    stats["late_feedback"] ({request_id: [values]}) so the caller can update stored items."""
     seen, out, feedback = {}, [], {}
+    since_key = ts_key(since)
+    latest = None  # newest timestamp of anything consumed (requests and feedback) -> next watermark
     stats = {"lines": 0, "records": 0, "skipped": 0, "invalid": 0, "duplicates": 0, "old": 0, "feedback": 0,
              "pii": {}}
     for src in sources:
         for line in source_lines(src):
             stats["lines"] += 1
             if line.get("msg") == "feedback" and line.get("value") in FEEDBACK and line.get("request_id"):
+                k = ts_key(line.get("ts"))
+                if since_key and k and k <= since_key:
+                    continue  # applied on an earlier night
                 feedback.setdefault(str(line["request_id"]), set()).add(line["value"])
                 stats["feedback"] += 1
+                if k and (latest is None or k > ts_key(latest)):
+                    latest = line["ts"]
                 continue
             try:
                 rec = normalize(line)
@@ -166,7 +187,8 @@ def ingest(sources, since=None):
             if rec is None:
                 stats["skipped"] += 1
                 continue
-            if since and rec["ts"] and rec["ts"] <= since:
+            k = ts_key(rec["ts"])
+            if since_key and k and k <= since_key:
                 stats["old"] += 1
                 continue
             if rec["id"] in seen:
@@ -174,6 +196,8 @@ def ingest(sources, since=None):
                 continue
             seen[rec["id"]] = rec
             out.append(rec)
+            if k and (latest is None or k > ts_key(latest)):
+                latest = rec["ts"]
     for rec in out:
         fb = feedback.get(rec["id"], set())
         if "down" in fb:
@@ -184,4 +208,6 @@ def ingest(sources, since=None):
         for k, v in rec["pii_redacted"].items():
             stats["pii"][k] = stats["pii"].get(k, 0) + v
     stats["records"] = len(out)
+    stats["late_feedback"] = {rid: sorted(v) for rid, v in feedback.items() if rid not in seen}
+    stats["latest_ts"] = latest
     return out, stats

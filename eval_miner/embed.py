@@ -73,11 +73,15 @@ def near_duplicates(new, existing, threshold=0.92):
     if not new:
         return set()
     x = hashed(list(existing) + list(new), keep_numbers=True)
-    kept = list(x[:len(existing)])
-    dup = set()
-    for i, v in enumerate(x[len(existing):]):
-        if kept and float((np.asarray(kept) @ v).max()) > threshold:
+    old, fresh = x[:len(existing)], x[len(existing):]
+    # One matrix product against the whole dataset; only the (small) nightly batch is compared pairwise.
+    dup = set(np.flatnonzero((fresh @ old.T).max(axis=1) > threshold).tolist()) if len(old) else set()
+    kept = []
+    for i in range(len(fresh)):
+        if i in dup:
+            continue
+        if kept and float((fresh[kept] @ fresh[i]).max()) > threshold:
             dup.add(i)
         else:
-            kept.append(v)
+            kept.append(i)
     return dup

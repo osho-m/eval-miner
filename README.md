@@ -22,7 +22,7 @@ SQLite log table ──┘   redact     signals    3 modes   DBSCAN     judge   
 
 | Stage | What it does | Module |
 |---|---|---|
-| **Ingest** | Reads gateway `request served` lines, OpenTelemetry `gen_ai.*` spans, or a SQLite table, all into one schema: prompt, system prompt, response, model, feature, latency, tokens, session, feedback. Redacts PII (email, phone, Luhn-checked card numbers, API keys, IPs) before anything is stored. Dedupes, merges separate `feedback` events (up, down, edited) onto their request, and keeps a watermark so each night reads only new lines. | `ingest.py`, `redact.py` |
+| **Ingest** | Reads gateway `request served` lines, OpenTelemetry `gen_ai.*` spans, or a SQLite table, all into one schema: prompt, system prompt, response, model, feature, latency, tokens, session, feedback. Redacts PII (email, phone, Luhn-checked card numbers, API keys, IPs) before anything is stored. Dedupes, merges separate `feedback` events (up, down, edited) onto their request, and keeps a watermark so each night reads only new lines. Feedback that arrives a night after its request updates the stored case and re-labels it, so a late thumbs-down can pull an auto-accepted case back into review. | `ingest.py`, `redact.py` |
 | **Annotate** | Detects retries: a similar prompt in the same session within 3 minutes. Flags errors, refusals, slow responses (over 2× p95), unusually long or short responses, thumbs-down, edits and injection attempts. Rates difficulty (simple, moderate, hard, adversarial) and the expected behavior (answer, refuse, clarify). | `signals.py` |
 | **Sample** | Three modes. `uniform` is a random baseline. `stratified` keeps every feature × model × status segment. `signal` gives more weight to thumbs-down, retries, errors and injections. | `sampling.py` |
 | **Cluster** | Hashed TF-IDF embeddings, then cosine DBSCAN; anything outside a cluster is a **novel** request. Clusters get names from their distinctive words. Each night's sample is clustered together with existing cases, so category names stay stable from one night to the next. | `embed.py`, `cluster.py` |
@@ -55,7 +55,7 @@ The `+1` prior means a single weak voter can never auto-accept. Voters that disa
 ```powershell
 python -m venv .venv
 .venv\Scripts\pip install -r requirements-dev.txt
-.venv\Scripts\python -m pytest                                        # 67 tests, ~7 s, offline
+.venv\Scripts\python -m pytest                                        # 73 tests, ~8 s, offline
 .venv\Scripts\python -m eval_miner --data-dir data/sim simulate        # 14 simulated days, ~10 s
 .venv\Scripts\python -m eval_miner --data-dir data/sim dashboard       # http://localhost:8501
 ```
@@ -93,6 +93,7 @@ The `openai:` candidate works with any OpenAI-compatible endpoint, including [se
 | `EVAL_MINER_JUDGE_RUNS` | `3` | LLM judge samples per case |
 | `EVAL_MINER_EMBED_MODEL` | empty | Ollama embedding model. Empty means hashed TF-IDF. |
 | `EVAL_MINER_API_KEY` | empty | Bearer token for `openai:` candidates |
+| `EVAL_MINER_REVIEW_TOKEN` | empty | If set, review writes need `Authorization: Bearer <token>`. Open the page once as `/?token=...` and the browser keeps it. |
 | `OLLAMA_URL` | `http://localhost:11434` | |
 
 Any Ollama failure falls back to the offline path and is logged. A failed judge call is never cached, so it is retried the next night.
@@ -134,7 +135,7 @@ A 0.5B model is a poor grader on its own: it gave stub code 5/5. Even so, routin
 
 ## Design notes
 
-- **Redact first.** PII is removed at ingest, so nothing on disk downstream, including the dataset and the review DB, ever holds it. Tests check that no raw email reaches any dataset file.
+- **Redact first.** PII is removed at ingest, so nothing on disk downstream, including the dataset and the review DB, ever holds it. Tests check that no raw email reaches any dataset file. Redaction is regex-based: it does not catch personal names or addresses written in free text (named-entity detection would need a model that App Control blocks here), so treat the dataset as internal.
 - **No scipy or scikit-learn.** DBSCAN, k-means++, silhouette and TF-IDF are each a few dozen lines of numpy, because Windows App Control blocks those wheels on the dev machine.
 - **SQLite in WAL mode** holds review state. The nightly job, the API and the dashboard write to it at the same time and need atomic status changes. Every human decision is also written to a `reviews` table, which feeds the throughput and agreement metrics.
 - **Immutable versions.** Dataset files are created in exclusive mode, `load()` recomputes the sha256 and rejects tampered files, and an export with unchanged content returns the existing version instead of creating a new one.

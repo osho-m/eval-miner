@@ -11,7 +11,7 @@ from . import export as ex
 from . import labels, regress, sampling
 from .cluster import DEFAULT_EPS, dbscan, name_clusters
 from .embed import embed, near_duplicates
-from .ingest import ingest
+from .ingest import ingest, ts_key
 from .io import read_json, read_jsonl, write_json, write_jsonl
 from .judge import Judge
 from .signals import annotate, core_prompt, interest
@@ -48,16 +48,34 @@ def _judge(p, settings):
     return Judge(settings, cache)
 
 
-def run_ingest(p, sources, incremental=True):
+def apply_late_feedback(p, settings, late):
+    """Feedback for requests ingested on earlier nights: update stored items and re-label the ones no
+    human has decided yet (a late thumbs-down can pull an auto-accepted case back into the queue)."""
+    store, judge, n = Store(p.db), None, 0
+    for rid, values in late.items():
+        item = store.apply_feedback(rid, values)
+        if item is None:
+            continue
+        judge = judge or _judge(p, settings)
+        store.upsert(item["record"], labels.build(item["record"], judge))
+        n += 1
+    if judge:
+        write_json(p.judge_cache, judge.cache)
+    return n
+
+
+def run_ingest(p, sources, incremental=True, settings=None):
     """Ingest only lines newer than the watermark (unless incremental=False)."""
     state = _state(p)
     records, stats = ingest(sources, since=state.get("watermark") if incremental else None)
     annotate(records)
     write_jsonl(p.records, records)
-    stamps = [r["ts"] for r in records if r["ts"]]
+    stamps = [t for t in (stats.pop("latest_ts"), state.get("watermark")) if ts_key(t)]
     if stamps:
-        state["watermark"] = max([*stamps, state.get("watermark") or ""])
+        state["watermark"] = max(stamps, key=ts_key)
     write_json(p.state, state)
+    late = stats.pop("late_feedback")
+    stats["late_feedback_relabeled"] = apply_late_feedback(p, settings, late) if late and p.db.exists() else 0
     stats["flags"] = dict(Counter(f for r in records for f in r["flags"]))
     stats["watermark"] = state.get("watermark")
     return stats
@@ -72,6 +90,16 @@ def run_sample(p, mode="signal", n=200, seed=0):
             "flags": dict(Counter(f for r in picked for f in r["flags"]))}
 
 
+def balanced_anchors(store, total=2000, per_category=25):
+    """Up to `per_category` known cases from every category (not the first N rows, which would favour
+    categories that sort early), so every category can pass its name on."""
+    by_cat = {}
+    for it in store.list(limit=10**9):
+        if it["status"] != "rejected" and len(by_cat.setdefault(it["category"], [])) < per_category:
+            by_cat[it["category"]].append(it)
+    return [it for items in by_cat.values() for it in items][:total]
+
+
 def run_cluster(p, settings, eps=DEFAULT_EPS, min_samples=4, anchors=2000):
     """Cluster tonight's sample together with known dataset items, so category names stay stable:
     a cluster that contains known items inherits their majority category; others get new names."""
@@ -79,7 +107,7 @@ def run_cluster(p, settings, eps=DEFAULT_EPS, min_samples=4, anchors=2000):
     recs = list(read_jsonl(p.sample))
     if not recs:
         raise SystemExit("nothing sampled")
-    known = Store(p.db).list(limit=anchors) if p.db.exists() else []
+    known = balanced_anchors(Store(p.db), anchors) if p.db.exists() else []
     texts = [core_prompt(r["prompt"]) for r in recs] + [core_prompt(it["record"]["prompt"]) for it in known]
     x, backend = embed(texts, settings)
     lab, eps = dbscan(x, eps=eps, min_samples=min_samples)
@@ -168,7 +196,7 @@ def run_regress(p, settings, candidate, version=None, max_drop=regress.DEFAULT_M
 def nightly(p, settings, sources, mode="signal", sample_size=200, budget=100, eps=DEFAULT_EPS,
             candidate=None, seed=0):
     """Whole pipeline for one night. Appends a line to history.jsonl for the growth dashboard."""
-    out = {"ingest": run_ingest(p, sources)}
+    out = {"ingest": run_ingest(p, sources, settings=settings)}
     if not out["ingest"]["records"]:
         return {**out, "skipped": "no new records"}
     out["sample"] = run_sample(p, mode, sample_size, seed)

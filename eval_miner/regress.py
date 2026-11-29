@@ -81,14 +81,21 @@ def candidate_fn(spec, settings=None):
     raise ValueError(f"unknown candidate {spec!r}")
 
 
+def contains(text, needle):
+    """Case-insensitive substring match; a numeric needle must match a whole number ("5" not in "15")."""
+    if re.fullmatch(r"-?\d+(\.\d+)?", needle.strip()):
+        return re.search(rf"(?<![\d.]){re.escape(needle.strip())}(?![\d]|\.\d)", text) is not None
+    return needle.lower() in text.lower()
+
+
 def score(row, response, judge):
     """Per-case result with the three metric verdicts."""
     ctx = {"expected_behavior": row["expected_behavior"], "difficulty": row["difficulty"],
            "rubric": row.get("rubric"), "reference": row.get("reference")}
     verdict = judge(row["prompt"], response, ctx)
-    low = (response or "").lower()
-    assertions_ok = (all(s.lower() in low for s in row.get("must_contain", []))
-                     and not any(s.lower() in low for s in row.get("must_not_contain", [])))
+    text = response or ""
+    assertions_ok = (all(contains(text, s) for s in row.get("must_contain", []))
+                     and not any(contains(text, s) for s in row.get("must_not_contain", [])))
     behavior_ok = observed_behavior(response) == row["expected_behavior"]
     metrics = {"quality": verdict["pass"], "assertions": assertions_ok, "behavior": behavior_ok}
     return {"id": row["id"], "category": row["category"], "difficulty": row["difficulty"],
