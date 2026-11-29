@@ -33,7 +33,7 @@ GIT_INDEX_FILE="$index" git read-tree origin/main
 GIT_INDEX_FILE="$index" git update-index --cacheinfo "100644,$readme_blob,README.md"
 # Free Spaces run the Gradio SDK: app.py builds the demo data and hands port 7860 to the Streamlit dashboard.
 space_app="$(git show origin/main:deploy/huggingface/app.py | git hash-object -w --stdin)"
-GIT_INDEX_FILE="$index" git update-index --cacheinfo "100644,$space_app,app.py"
+GIT_INDEX_FILE="$index" git update-index --add --cacheinfo "100644,$space_app,app.py"
 GIT_INDEX_FILE="$index" git rm -q -f --cached --ignore-unmatch Dockerfile docker-compose.yml .dockerignore
 GIT_INDEX_FILE="$index" git rm -r -q -f --cached --ignore-unmatch docs/images
 tree="$(GIT_INDEX_FILE="$index" git write-tree)"
