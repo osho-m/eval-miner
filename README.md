@@ -115,7 +115,16 @@ Any Ollama failure falls back to the offline path and is logged. A failed judge 
 
 **Growth** (cases per night, seed 7): 49 → 103 → 166 → 216 → 247 → 264 → 269 → 284 → 299 → 321 → 334 → 335 → 336. Growth flattens once each category reaches its cap and new traffic is mostly near-duplicates of existing cases. The refund category is the exception: it starts filling on day 7, as soon as it shows up. The dataset holds more negative cases (208) than positive ones (128) because signal sampling deliberately looks for failures.
 
-**Live LLM judge.** `qwen2.5:0.5b` through Ollama, 3 runs per item. The 0.5B judge is weak on its own: it gives stub code 5/5. Its value is as an extra vote that agrees or disagrees with the heuristic, not as a standalone grader.
+**Live LLM judge.** `qwen2.5:0.5b` through Ollama, 3 runs per item, on one night of 300 requests with 30 cases labeled:
+
+| | |
+|---|---|
+| LLM judge votes matching ground truth | 42 / 90 (47%, about a coin flip) |
+| Heuristic judge matching ground truth | 27 / 30 (90%) |
+| Auto-accepted | 14 / 30, all 14 correct |
+| Sent to humans | 16 / 30. The auto label would have been right for 13 of them. |
+
+A 0.5B model is a poor grader on its own: it gave stub code 5/5. Even so, routing kept the dataset clean. When the weak LLM disagreed with the heuristic, confidence fell below the threshold and the case went to a person, never into the dataset. The cost of a weak judge is more human review, not wrong labels. A stronger local judge (for example `qwen2.5:7b`) should move cases back toward auto-accept.
 
 ### What these numbers do and don't show
 
