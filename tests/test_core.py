@@ -178,3 +178,17 @@ def test_ollama_judge_falls_back_uncached():
 def test_synth_is_deterministic():
     from eval_miner import synth
     assert json.dumps(synth.generate(20, 3)) == json.dumps(synth.generate(20, 3))
+
+
+def test_ingest_real_gateway_line_shape():
+    """Exact shape self-healing-llm-gateway emits with GATEWAY_LOG_PAYLOADS=true."""
+    line = {"ts": "2026-11-29T09:24:56.559720+00:00", "level": "INFO", "logger": "app.gateway",
+            "msg": "request served", "trace_id": "0f" * 16, "request_id": "851bdae4", "team": "alpha",
+            "tier": "balanced", "provider": "primary", "attempts": ["secondary: circuit open"],
+            "latency_ms": 2.81, "stream": True,
+            "messages": [{"role": "system", "content": "be brief"},
+                         {"role": "user", "content": "Email jane.doe@corp.com about it"}],
+            "response": "Sent to jane.doe@corp.com."}
+    rec = ingest.normalize(line)
+    assert rec["prompt"] == "Email [EMAIL] about it" and rec["response"] == "Sent to [EMAIL]."
+    assert rec["model"] == "balanced" and rec["status"] == "ok" and rec["pii_redacted"] == {"EMAIL": 2}

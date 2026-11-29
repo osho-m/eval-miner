@@ -44,7 +44,7 @@ exit 1 if pass rate drops > 5 pts or any cluster (n ≥ 3) drops > 20 pts
 python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 .venv\Scripts\python -m eval_miner demo            # whole chain on 300 synthetic requests
-.venv\Scripts\python -m pytest                     # 39 tests, ~4 s, offline
+.venv\Scripts\python -m pytest                     # 40 tests, ~4 s, offline
 ```
 
 Stage by stage:
@@ -118,4 +118,11 @@ Judge check on 29 items: `qwen2.5:0.5b` (Ollama) agreed with the heuristic on pa
 
 ## Using real gateway logs
 
-`self-healing-llm-gateway` logs `request served` without prompt or response text today. To mine its logs, add `prompt` (or OpenAI-style `messages`) and `response` to that log call's `extra`. Ingest also accepts `messages`, taking the last user turn. Gate the change behind a flag, because it writes user content to logs.
+`self-healing-llm-gateway` can log the payload when you set `GATEWAY_LOG_PAYLOADS=true`. Each `request served` line then carries the caller's `messages` and the `response`, with each field capped at 8 000 chars. The flag is off by default because those logs hold raw user content. eval-miner redacts on ingest, but the gateway's own log store does not, so set retention there to match.
+
+```powershell
+$env:GATEWAY_LOG_PAYLOADS="true"; uvicorn app.main:app > gateway.log
+python -m eval_miner ingest gateway.log
+```
+
+Checked locally: 30 requests through the gateway app → 30 records, 31 non-request lines skipped, k = 5 for the 5 prompt types, emails redacted.
