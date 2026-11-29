@@ -3,9 +3,15 @@ title: eval-miner
 emoji: 🌦️
 colorFrom: blue
 colorTo: gray
-sdk: docker
-app_port: 7860
+sdk: gradio
+app_file: app.py
+python_version: "3.12"
 pinned: false
 short_description: Production LLM logs into a self-growing eval dataset
+tags:
+  - evaluation
+  - llm
+  - mlops
+  - streamlit
 ---
 

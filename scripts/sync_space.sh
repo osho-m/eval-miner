@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Publish the current main tree to the Hugging Face Space as one fast-forward commit.
-# The Space gets deploy/huggingface/Dockerfile as its Dockerfile (demo dashboard on port 7860).
+# The Space gets deploy/huggingface/app.py as app.py (Gradio SDK entrypoint that serves the Streamlit dashboard).
 #
 # The Space needs YAML metadata at the top of README.md; GitHub renders that block as a table,
 # so the GitHub README has none. This script builds the Space tree from origin/main with
@@ -31,9 +31,10 @@ index="$(mktemp)"
 trap 'rm -f "$index"' EXIT
 GIT_INDEX_FILE="$index" git read-tree origin/main
 GIT_INDEX_FILE="$index" git update-index --cacheinfo "100644,$readme_blob,README.md"
-# The Space runs the demo image (dashboard over simulated data), not the compose API image.
-space_dockerfile="$(git show origin/main:deploy/huggingface/Dockerfile | git hash-object -w --stdin)"
-GIT_INDEX_FILE="$index" git update-index --cacheinfo "100644,$space_dockerfile,Dockerfile"
+# Free Spaces run the Gradio SDK: app.py builds the demo data and hands port 7860 to the Streamlit dashboard.
+space_app="$(git show origin/main:deploy/huggingface/app.py | git hash-object -w --stdin)"
+GIT_INDEX_FILE="$index" git update-index --cacheinfo "100644,$space_app,app.py"
+GIT_INDEX_FILE="$index" git rm -q -f --cached --ignore-unmatch Dockerfile docker-compose.yml .dockerignore
 GIT_INDEX_FILE="$index" git rm -r -q -f --cached --ignore-unmatch docs/images
 tree="$(GIT_INDEX_FILE="$index" git write-tree)"
 
