@@ -50,7 +50,8 @@ def load_items(_mtime):
 
 
 def _axis(title):
-    return alt.Axis(title=title, labelColor=MUTED, titleColor=MUTED, gridColor="#e1e0d9", domain=False, ticks=False)
+    return alt.Axis(title=title, labelColor=MUTED, titleColor=MUTED, gridColor="#e1e0d9", domain=False, ticks=False,
+                    labelOverlap=False, labelLimit=200)  # every category keeps its label
 
 
 items = load_items(P.db.stat().st_mtime)
@@ -97,7 +98,7 @@ with tab_over:
             st.altair_chart(alt.Chart(cat).mark_bar(color=AUTO, cornerRadiusEnd=4, size=14).encode(
                 y=alt.Y("category:N", sort="-x", axis=_axis(None)),
                 x=alt.X("cases:Q", axis=_axis("cases")),
-                tooltip=["category", "cases"]).properties(height=max(200, 22 * len(cat))),
+                tooltip=["category", "cases"]).properties(height=max(200, 26 * len(cat))),
                 use_container_width=True)
         with right:
             st.subheader("Coverage: category x difficulty")
@@ -106,7 +107,7 @@ with tab_over:
                 x=alt.X("difficulty:N", sort=["simple", "moderate", "hard", "adversarial"], axis=_axis(None)),
                 y=alt.Y("category:N", axis=_axis(None)),
                 color=alt.Color("cases:Q", scale=alt.Scale(range=SEQ), legend=alt.Legend(title="cases")),
-                tooltip=["category", "difficulty", "cases"]).properties(height=max(200, 22 * heat.category.nunique())),
+                tooltip=["category", "difficulty", "cases"]).properties(height=max(200, 26 * heat.category.nunique())),
                 use_container_width=True)
         st.caption("Sparse cells are where the nightly job spends its labeling budget first.")
 
@@ -208,7 +209,7 @@ with tab_runs:
             st.altair_chart(alt.Chart(d).mark_bar(color=AUTO, cornerRadiusEnd=4, size=14).encode(
                 y=alt.Y("group:N", sort="-x", axis=_axis(None)),
                 x=alt.X("pass_rate:Q", scale=alt.Scale(domain=[0, 1]), axis=_axis("pass rate")),
-                tooltip=["group", "n", "pass_rate"]).properties(height=max(120, 22 * len(d))),
+                tooltip=["group", "n", "pass_rate"]).properties(height=max(120, 26 * len(d))),
                 use_container_width=True)
 
 # ------------------------------------------------------------------ reviewers

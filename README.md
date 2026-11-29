@@ -8,6 +8,8 @@ Every night it reads new gateway logs and picks out the interactions worth keepi
 
 It runs offline on a laptop: pure numpy, no API keys, no GPU. Ollama is optional, used as the LLM judge or as a model to evaluate.
 
+![Dashboard after 14 simulated days: 336 cases, growth by label source, cases per category, category x difficulty coverage](docs/images/dashboard-overview.png)
+
 ## Architecture
 
 ```
