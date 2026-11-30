@@ -11,7 +11,7 @@ python -m venv .venv
 One night over real logs:
 
 ```powershell
-python -m eval_miner nightly gateway.jsonl otel:traces.json "sqlite:logs.db?table=llm_logs" --candidate replay
+.venv\Scripts\python -m eval_miner nightly gateway.jsonl otel:traces.json "sqlite:logs.db?table=llm_logs" --candidate replay
 ```
 
 Every stage also runs on its own: `ingest`, `sample --mode stratified`, `cluster`, `label`, `export`, `regress`, `serve`, `dashboard`.
@@ -19,12 +19,14 @@ Every stage also runs on its own: `ingest`, `sample --mode stratified`, `cluster
 ## Evaluating a model
 
 ```powershell
-python -m eval_miner regress --candidate replay                                   # baseline: the logged responses
-python -m eval_miner regress --candidate ollama:qwen2.5:0.5b                      # a local model
-$env:EVAL_MINER_API_KEY="..."; python -m eval_miner regress --candidate "openai:http://localhost:8000/v1#balanced"
+.venv\Scripts\python -m eval_miner --data-dir data/sim regress --candidate replay              # baseline: the logged responses
+.venv\Scripts\python -m eval_miner --data-dir data/sim regress --candidate ollama:qwen2.5:0.5b # a local model
+$env:EVAL_MINER_API_KEY="..."; .venv\Scripts\python -m eval_miner --data-dir data/sim regress --candidate "openai:http://localhost:8000/v1#balanced"
 ```
 
 `openai:` works with any OpenAI-compatible endpoint, including [self-healing-llm-gateway](https://github.com/osho-m/self-healing-llm-gateway).
+
+A run fails (exit code 1) when the overall pass rate drops more than 5 points, or when any category or difficulty with at least 3 cases drops more than 20 points. Change the limits with `--max-drop` and `--group-max-drop` (fractions, so `--max-drop 0.02` is 2 points).
 
 ## Running it every night
 
@@ -45,11 +47,11 @@ The [Hugging Face Space](https://huggingface.co/spaces/oshom/eval-miner) runs on
 | `EVAL_MINER_JUDGE_RUNS` | `3` | LLM judge samples per case |
 | `EVAL_MINER_EMBED_MODEL` | empty | Ollama embedding model; empty means hashed TF-IDF |
 | `EVAL_MINER_API_KEY` | empty | Bearer token for `openai:` candidates |
-| `EVAL_MINER_REVIEW_TOKEN` | empty | When set, review-API writes need `Authorization: Bearer <token>`; open the page once as `/?token=...` and the browser keeps it |
+| `EVAL_MINER_REVIEW_TOKEN` | empty | When set, review-API writes need `Authorization: Bearer <token>`; open the page once as `/?token=...` and the browser keeps it. Unset means anyone who can reach port 8077 can write reviews, so set it before exposing the API. Docker Compose passes it through from the host environment or a `.env` file |
 | `EVAL_MINER_DEMO` | empty | `1` shows the public-demo note in the dashboard |
 | `OLLAMA_URL` | `http://localhost:11434` | |
 
-Any Ollama failure falls back to the offline path and is logged. A failed judge call is never cached, so the next night retries it.
+Any Ollama failure falls back to the offline path and is logged. A failed judge call is not cached, but the case still gets the rule-based label and is stored, so later nights skip it; the LLM judge only runs on it again if late feedback arrives for that request.
 
 
 ## Using real gateway logs

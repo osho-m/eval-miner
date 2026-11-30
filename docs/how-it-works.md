@@ -39,7 +39,7 @@ Independent sources vote pass or fail, each with a weight:
 confidence = |Σ pass weights − Σ fail weights| / (Σ all weights + 1)
 ```
 
-The `+1` prior means a single weak voter can never auto-accept, and voters that disagree cancel out: a verifiably correct answer that the user still retried goes to a person.
+The `+1` prior means a single weak voter can never auto-accept, and voters that disagree cancel out: at the default of 3 LLM judge runs, a verifiably correct answer that the user still retried goes to a person. With 6 or more runs, agreeing judges can outweigh the retry and auto-accept it.
 
 
 ## Design notes

@@ -13,6 +13,7 @@ x-app: &app
     EVAL_MINER_DATA: /data
     OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
     EVAL_MINER_JUDGE_MODEL: ${EVAL_MINER_JUDGE_MODEL:-}
+    EVAL_MINER_REVIEW_TOKEN: ${EVAL_MINER_REVIEW_TOKEN:-}
 
 services:
   nightly:

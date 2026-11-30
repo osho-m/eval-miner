@@ -22,7 +22,7 @@ Each night it reads new gateway logs and keeps the interactions worth testing: f
 2. **Sample and cluster.** Picks a sample weighted toward failures, groups similar prompts into named categories, and flags novel ones.
 3. **Label.** A rule-based judge, optional LLM judge runs and user feedback each vote. The agreement becomes a confidence score, and each case gets a rubric, assertions and an expected behavior.
 4. **Route.** Confident labels go straight into the dataset; uncertain ones wait in a review queue, least confident first.
-5. **Export and regress.** Writes an immutable, hashed dataset version, scores any model against it, and exits with code 1 when quality drops.
+5. **Export and regress.** Writes an immutable, hashed dataset version, scores any model against it, and exits with code 1 when the pass rate drops more than 5 points overall or 20 points in any category (both configurable).
 
 ```
 logs ─► ingest ─► sample ─► cluster ─► label ─► route ─┬─► dataset vN ─► regress (exit 1 on a drop)
@@ -39,7 +39,7 @@ On 14 simulated nights (7,000 requests, seed 7):
 | Labeled by the machine | 76%, all correct against hidden ground truth |
 | Sent to human review | 24% |
 | Degraded model caught | Pass rate down 12.5 points, 43 cases flipped from pass to fail, exit code 1 |
-| Held-out seed 11 | 334 cases, 100% machine-label accuracy, regression also flagged |
+| Second seed (11) | 334 cases, 100% machine-label accuracy, regression also flagged |
 | Tests | 75 on Python 3.11 to 3.13, run on every change |
 
 The rule-based judge and the traffic generator share one design, so 100% machine-label accuracy is an upper bound; on real traffic more cases go to review. [How the numbers were measured](docs/results.md).
