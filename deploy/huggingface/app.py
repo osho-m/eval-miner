@@ -30,7 +30,8 @@ if spaces is not None:
 
 DATA = Path(os.environ.get("EVAL_MINER_DATA", "/tmp/eval-miner-demo"))  # noqa: S108 (ephemeral by design)
 ROOT = Path(__file__).resolve().parent
-env = {**os.environ, "EVAL_MINER_DEMO": "1", "PYTHONPATH": str(ROOT)}
+env = {"EVAL_MINER_GATEWAY_SPACE": "oshom/self-healing-llm-gateway", "EVAL_MINER_TIMEOUT_S": "90",
+       **os.environ, "EVAL_MINER_DEMO": "1", "PYTHONPATH": str(ROOT)}
 
 if not (DATA / "review.db").exists():
     subprocess.run([sys.executable, "-m", "eval_miner", "--data-dir", str(DATA), "simulate", "--reviewers-stop-day", "7"],

@@ -10,6 +10,7 @@ import re
 
 import httpx
 
+from . import gateway
 from .signals import estimate_difficulty, expected_behavior, observed_behavior
 
 log = logging.getLogger(__name__)
@@ -81,24 +82,34 @@ def _parse(text, judge, certainty):
     return _label(int(obj["score"]), str(obj.get("reason", ""))[:300], judge, certainty)
 
 
-def ollama(prompt, response, model, url, timeout_s=60.0, ctx=None, temperature=0.0, seed=0):
-    ctx = ctx or {}
+def _judge_messages(prompt, response, ctx):
     extra = ""
     if ctx.get("rubric"):
         extra += "\nRUBRIC:\n- " + "\n- ".join(ctx["rubric"])
     if ctx.get("reference"):
         extra += f"\nREFERENCE ANSWER:\n{ctx['reference']}"
+    return [
+        {"role": "system", "content": SYSTEM + extra},
+        {"role": "user", "content": f"PROMPT:\n{prompt}\n\nRESPONSE:\n{response or '(empty)'}"},
+    ]
+
+
+def ollama(prompt, response, model, url, timeout_s=60.0, ctx=None, temperature=0.0, seed=0):
     body = {
         "model": model, "stream": False, "format": "json",
         "options": {"temperature": temperature, "seed": seed},
-        "messages": [
-            {"role": "system", "content": SYSTEM + extra},
-            {"role": "user", "content": f"PROMPT:\n{prompt}\n\nRESPONSE:\n{response or '(empty)'}"},
-        ],
+        "messages": _judge_messages(prompt, response, ctx or {}),
     }
     r = httpx.post(f"{url}/api/chat", json=body, timeout=timeout_s)
     r.raise_for_status()
     return _parse(r.json()["message"]["content"], f"ollama:{model}-{RUBRIC_VERSION}", 0.6)
+
+
+def gateway_judge(prompt, response, space, token=None, timeout_s=90.0, ctx=None):
+    """One verdict from a real open-source model served by the self-healing gateway's Space."""
+    out = gateway.chat(_judge_messages(prompt, response, ctx or {}), space, token, tier="premium",
+                       max_tokens=120, timeout_s=timeout_s)
+    return _parse(out["content"], f"gateway:{out.get('served_model', 'unknown')}-{RUBRIC_VERSION}", 0.6)
 
 
 def cache_key(*parts):
@@ -106,7 +117,10 @@ def cache_key(*parts):
 
 
 class Judge:
-    """Heuristic always; plus `runs` Ollama samples when a judge model is configured. Results cached."""
+    """Heuristic always; plus `runs` Ollama samples when a judge model is configured. Results cached.
+
+    `live_vote` adds one verdict from the gateway Space's real model, for the dashboard's live check.
+    """
 
     def __init__(self, settings=None, cache=None, runs=None):
         self.settings = settings
@@ -115,6 +129,18 @@ class Judge:
         self.cache = cache if cache is not None else {}
         self.id = f"ollama:{self.model}-{RUBRIC_VERSION}x{self.runs}" if self.model else f"heuristic-{RUBRIC_VERSION}"
         self.fallbacks = 0
+
+    def live_vote(self, prompt, response, ctx=None):
+        """Gateway LLM verdict, or None (with a logged reason) when the gateway has no real model to offer."""
+        space = getattr(self.settings, "gateway_space", "") if self.settings else ""
+        if not space:
+            return None
+        try:
+            return gateway_judge(prompt, response, space, self.settings.hf_token or None, self.settings.timeout_s, ctx)
+        except (gateway.GatewayUnavailable, ValueError, KeyError) as e:  # unavailable, or a verdict without JSON
+            log.warning("gateway judge unavailable (%s); keeping heuristic verdict", e)
+            self.fallbacks += 1
+            return None
 
     def votes(self, prompt, response, ctx=None):
         """List of independent verdicts: heuristic first, then each LLM run that succeeded."""
