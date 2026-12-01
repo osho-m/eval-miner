@@ -6,7 +6,7 @@
 
 Turns production LLM logs into a labeled, versioned eval dataset, every night, without hand curation.
 
-**[Try the live demo](https://huggingface.co/spaces/oshom/eval-miner)**: 14 simulated nights of traffic, a review queue you can work, and the regression it caught.
+**[Try the live demo](https://huggingface.co/spaces/oshom/eval-miner)**: 14 simulated nights of traffic, a review queue you can work, and the regression it caught. Its **Live check** tab sends your prompt through the [self-healing LLM gateway](https://github.com/osho-m/self-healing-llm-gateway) to a real open-source model, then has the rule-based judge and a second real model grade the answer.
 
 ![The dashboard after 14 simulated nights: the bulletin row, dataset growth by label source, the run where quality fell, cases per category and coverage by difficulty](docs/images/dashboard-overview.png)
 
