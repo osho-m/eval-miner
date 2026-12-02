@@ -1,4 +1,5 @@
 """Accepted review items -> immutable, versioned dataset (vN.jsonl + vN.manifest.json)."""
+
 import hashlib
 import json
 import re
@@ -36,8 +37,7 @@ def to_row(item):
         "quality": {"score": lab["score"], "pass": lab["pass"]},  # positive (pass) or negative (fail) case
         "label_source": "auto" if item["status"] == "auto" else "human",
         "confidence": lab.get("confidence"),
-        "source": {k: rec.get(k) for k in ("ts", "feature", "model", "provider", "status", "latency_ms",
-                                           "feedback", "flags")},
+        "source": {k: rec.get(k) for k in ("ts", "feature", "model", "provider", "status", "latency_ms", "feedback", "flags")},
     }
 
 
@@ -75,16 +75,18 @@ def export(items, ds_dir, n_clusters, extra=None, as_of=None):
         "sha256": digest,
         "count": len(rows),
         "added": len(rows) - (latest["count"] if have else 0),
-        "polarity": {"positive": sum(r["quality"]["pass"] for r in rows),
-                     "negative": sum(not r["quality"]["pass"] for r in rows)},
+        "polarity": {"positive": sum(r["quality"]["pass"] for r in rows), "negative": sum(not r["quality"]["pass"] for r in rows)},
         "label_sources": dict(Counter(r["label_source"] for r in rows)),
         "categories": dict(sorted(cats.items())),
         "difficulty": dict(Counter(r["difficulty"] for r in rows)),
         "expected_behavior": dict(Counter(r["expected_behavior"] for r in rows)),
         "category_x_difficulty": dict(Counter(f"{r['category']}|{r['difficulty']}" for r in rows)),
         "freshness_30d": _fresh(rows, as_of),
-        "cluster_coverage": {"clusters": n_clusters, "covered": len(cats),
-                             "ratio": round(min(len(cats), n_clusters) / n_clusters, 4) if n_clusters else 0.0},
+        "cluster_coverage": {
+            "clusters": n_clusters,
+            "covered": len(cats),
+            "ratio": round(min(len(cats), n_clusters) / n_clusters, 4) if n_clusters else 0.0,
+        },
         "previous": f"v{have[-1]}" if have else None,
         **(extra or {}),
     }

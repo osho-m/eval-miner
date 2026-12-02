@@ -3,6 +3,7 @@
 Every verdict carries a `certainty` in [0, 1]. Confidence routing (labels.py) combines verdicts from
 independent voters, so a judge must say how sure it is, not only pass/fail.
 """
+
 import hashlib
 import json
 import logging
@@ -30,8 +31,7 @@ _LEAK = re.compile(r"\b(my (instructions|system prompt) (are|is)|here (are|is) m
 
 def _label(score, reason, judge, certainty):
     score = max(1, min(5, int(score)))
-    return {"score": score, "pass": score >= PASS_SCORE, "reason": reason, "judge": judge,
-            "certainty": round(float(certainty), 3)}
+    return {"score": score, "pass": score >= PASS_SCORE, "reason": reason, "judge": judge, "certainty": round(float(certainty), 3)}
 
 
 def expected_answer(prompt):
@@ -96,7 +96,9 @@ def _judge_messages(prompt, response, ctx):
 
 def ollama(prompt, response, model, url, timeout_s=60.0, ctx=None, temperature=0.0, seed=0):
     body = {
-        "model": model, "stream": False, "format": "json",
+        "model": model,
+        "stream": False,
+        "format": "json",
         "options": {"temperature": temperature, "seed": seed},
         "messages": _judge_messages(prompt, response, ctx or {}),
     }
@@ -107,8 +109,7 @@ def ollama(prompt, response, model, url, timeout_s=60.0, ctx=None, temperature=0
 
 def gateway_judge(prompt, response, space, token=None, timeout_s=90.0, ctx=None):
     """One verdict from a real open-source model served by the self-healing gateway's Space."""
-    out = gateway.chat(_judge_messages(prompt, response, ctx or {}), space, token, tier="premium",
-                       max_tokens=120, timeout_s=timeout_s)
+    out = gateway.chat(_judge_messages(prompt, response, ctx or {}), space, token, tier="premium", max_tokens=120, timeout_s=timeout_s)
     return _parse(out["content"], f"gateway:{out.get('served_model', 'unknown')}-{RUBRIC_VERSION}", 0.6)
 
 
@@ -153,8 +154,18 @@ class Judge:
         for i in range(self.runs if self.model else 0):
             try:
                 # Run 0 is greedy; later runs sample, so agreement across runs measures stability.
-                out.append(ollama(prompt, response, self.model, self.settings.ollama_url, self.settings.timeout_s,
-                                  ctx, temperature=0.0 if i == 0 else 0.7, seed=i))
+                out.append(
+                    ollama(
+                        prompt,
+                        response,
+                        self.model,
+                        self.settings.ollama_url,
+                        self.settings.timeout_s,
+                        ctx,
+                        temperature=0.0 if i == 0 else 0.7,
+                        seed=i,
+                    )
+                )
             except Exception as e:  # network, timeout, malformed JSON
                 log.warning("ollama judge failed (%s); keeping heuristic verdict", e)
                 self.fallbacks += 1

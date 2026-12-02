@@ -1,4 +1,5 @@
 """Regex PII redaction. Runs before anything is stored."""
+
 import re
 
 # Order matters: emails and keys first, then cards (Luhn-checked) before phones,

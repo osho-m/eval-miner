@@ -31,12 +31,21 @@ def space(monkeypatch):
         monkeypatch.setattr(gateway.httpx, "post", fake.post)
         monkeypatch.setattr(gateway.httpx, "get", fake.get)
         return fake
+
     return install
 
 
 def settings(**kw):
-    return Settings(data_dir=".", ollama_url="", judge_model="", embed_model="", timeout_s=5,
-                    gateway_space="oshom/self-healing-llm-gateway", hf_token="hf_test", **kw)
+    return Settings(
+        data_dir=".",
+        ollama_url="",
+        judge_model="",
+        embed_model="",
+        timeout_s=5,
+        gateway_space="oshom/self-healing-llm-gateway",
+        hf_token="hf_test",
+        **kw,
+    )
 
 
 def test_space_url():
@@ -53,12 +62,15 @@ def test_chat_returns_real_answer_and_sends_token(space):
     assert headers == {"Authorization": "Bearer hf_test"}
 
 
-@pytest.mark.parametrize("payload,event,match", [
-    ({"content": "[mock] ok", "mock": True}, "complete", "free GPU quota"),
-    ({"error": "429 rate_limited"}, "complete", "refused"),
-    (None, "error", "returned an error"),
-    ({"content": "  ", "mock": False}, "complete", "empty"),
-])
+@pytest.mark.parametrize(
+    "payload,event,match",
+    [
+        ({"content": "[mock] ok", "mock": True}, "complete", "free GPU quota"),
+        ({"error": "429 rate_limited"}, "complete", "refused"),
+        (None, "error", "returned an error"),
+        ({"content": "  ", "mock": False}, "complete", "empty"),
+    ],
+)
 def test_chat_failures_are_unavailable(space, payload, event, match):
     space(payload, event)
     with pytest.raises(gateway.GatewayUnavailable, match=match):

@@ -2,6 +2,7 @@
 
 nightly = ingest new logs (watermark) -> annotate -> sample -> cluster -> label + dedupe + route -> export -> regress
 """
+
 import json
 import logging
 from collections import Counter
@@ -86,8 +87,7 @@ def run_sample(p, mode="signal", n=200, seed=0):
     recs = list(read_jsonl(p.records))
     picked = sampling.sample(recs, n, mode, seed)
     write_jsonl(p.sample, picked)
-    return {"mode": mode, "population": len(recs), "sampled": len(picked),
-            "flags": dict(Counter(f for r in picked for f in r["flags"]))}
+    return {"mode": mode, "population": len(recs), "sampled": len(picked), "flags": dict(Counter(f for r in picked for f in r["flags"]))}
 
 
 def balanced_anchors(store, total=2000, per_category=25):
@@ -114,18 +114,23 @@ def run_cluster(p, settings, eps=DEFAULT_EPS, min_samples=4, anchors=2000):
     fresh_names = name_clusters(texts, lab)
     names = {}
     for c in set(lab):
-        inherited = Counter(it["category"] for it, lb in zip(known, lab[len(recs):])
-                            if lb == c and c != -1 and it["category"] != "novel")
+        inherited = Counter(it["category"] for it, lb in zip(known, lab[len(recs) :]) if lb == c and c != -1 and it["category"] != "novel")
         names[int(c)] = inherited.most_common(1)[0][0] if inherited else fresh_names[int(c)]
-    for r, c in zip(recs, lab[:len(recs)]):
+    for r, c in zip(recs, lab[: len(recs)]):
         r["cluster"], r["category"] = int(c), names[int(c)]
         if c == -1 and "novel" not in r["flags"]:
             r["flags"].append("novel")
     write_jsonl(p.sample, recs)
     sizes = Counter(r["category"] for r in recs)
-    report = {"embedding": backend, "eps": eps, "clusters": len(set(lab) - {-1}), "noise": int((lab[:len(recs)] == -1).sum()),
-              "anchored_on": len(known), "sizes": dict(sizes.most_common()),
-              "examples": {cat: next(r["prompt"][:100] for r in recs if r["category"] == cat) for cat in sizes}}
+    report = {
+        "embedding": backend,
+        "eps": eps,
+        "clusters": len(set(lab) - {-1}),
+        "noise": int((lab[: len(recs)] == -1).sum()),
+        "anchored_on": len(known),
+        "sizes": dict(sizes.most_common()),
+        "examples": {cat: next(r["prompt"][:100] for r in recs if r["category"] == cat) for cat in sizes},
+    }
     write_json(p.cluster_report, report)
     return report
 
@@ -146,9 +151,17 @@ def run_label(p, settings, budget=100, threshold=labels.AUTO_THRESHOLD, cap=50):
     for r in picked:
         routed[store.upsert(r, labels.build(r, judge, threshold))] += 1
     write_json(p.judge_cache, judge.cache)
-    return {"candidates": len(recs), "already_known": len(recs) - len(fresh), "near_duplicates": len(dup),
-            "labeled": len(picked), "auto_accepted": routed["auto"], "to_human": routed["pending"],
-            "judge": judge.id, "judge_fallbacks": judge.fallbacks, "queue": store.stats()}
+    return {
+        "candidates": len(recs),
+        "already_known": len(recs) - len(fresh),
+        "near_duplicates": len(dup),
+        "labeled": len(picked),
+        "auto_accepted": routed["auto"],
+        "to_human": routed["pending"],
+        "judge": judge.id,
+        "judge_fallbacks": judge.fallbacks,
+        "queue": store.stats(),
+    }
 
 
 def prioritize(cands, have, budget, cap=50):
@@ -182,8 +195,7 @@ def run_export(p):
     return ex.export(Store(p.db).accepted(), p.datasets, n_clusters, as_of=_state(p).get("watermark"))
 
 
-def run_regress(p, settings, candidate, version=None, max_drop=regress.DEFAULT_MAX_DROP,
-                group_max_drop=regress.DEFAULT_GROUP_MAX_DROP):
+def run_regress(p, settings, candidate, version=None, max_drop=regress.DEFAULT_MAX_DROP, group_max_drop=regress.DEFAULT_GROUP_MAX_DROP):
     rows, manifest = ex.load(p.datasets, version)
     judge = _judge(p, settings)
     cur = regress.run(rows, manifest, candidate, judge, p.runs)
@@ -193,8 +205,7 @@ def run_regress(p, settings, candidate, version=None, max_drop=regress.DEFAULT_M
     return cur, cmp
 
 
-def nightly(p, settings, sources, mode="signal", sample_size=200, budget=100, eps=DEFAULT_EPS,
-            candidate=None, seed=0):
+def nightly(p, settings, sources, mode="signal", sample_size=200, budget=100, eps=DEFAULT_EPS, candidate=None, seed=0):
     """Whole pipeline for one night. Appends a line to history.jsonl for the growth dashboard."""
     out = {"ingest": run_ingest(p, sources, settings=settings)}
     if not out["ingest"]["records"]:
@@ -212,11 +223,24 @@ def nightly(p, settings, sources, mode="signal", sample_size=200, budget=100, ep
         out["regress"] = {"summary": cur["summary"], "compare": cmp}
     m = out["export"]
     with p.history.open("a", encoding="utf-8") as f:
-        f.write(json.dumps({
-            "watermark": out["ingest"]["watermark"], "version": m.get("version"), "count": m.get("count"),
-            "added": m.get("added"), "label_sources": m.get("label_sources"), "categories": m.get("categories"),
-            "difficulty": m.get("difficulty"), "freshness_30d": m.get("freshness_30d"),
-            "queue": store.stats(), "auto_accepted": out["label"]["auto_accepted"],
-            "to_human": out["label"]["to_human"], "near_duplicates": out["label"]["near_duplicates"],
-        }, sort_keys=True) + "\n")
+        f.write(
+            json.dumps(
+                {
+                    "watermark": out["ingest"]["watermark"],
+                    "version": m.get("version"),
+                    "count": m.get("count"),
+                    "added": m.get("added"),
+                    "label_sources": m.get("label_sources"),
+                    "categories": m.get("categories"),
+                    "difficulty": m.get("difficulty"),
+                    "freshness_30d": m.get("freshness_30d"),
+                    "queue": store.stats(),
+                    "auto_accepted": out["label"]["auto_accepted"],
+                    "to_human": out["label"]["to_human"],
+                    "near_duplicates": out["label"]["near_duplicates"],
+                },
+                sort_keys=True,
+            )
+            + "\n"
+        )
     return out

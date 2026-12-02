@@ -1,4 +1,5 @@
 """Runtime settings from env. One place, no magic."""
+
 import os
 from dataclasses import dataclass
 from pathlib import Path

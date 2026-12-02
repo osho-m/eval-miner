@@ -1,4 +1,5 @@
 """Text -> L2-normalized vectors. Ollama embeddings if configured, else deterministic hashed TF-IDF."""
+
 import hashlib
 import logging
 import re
@@ -22,7 +23,7 @@ def _features(text, keep_numbers=False):
     feats = [f"w:{w}" for w in words]
     for w in words:
         p = f"^{w}$"
-        feats += [f"c:{p[i:i + 3]}" for i in range(len(p) - 2)]
+        feats += [f"c:{p[i : i + 3]}" for i in range(len(p) - 2)]
     return feats
 
 
@@ -51,7 +52,7 @@ def ollama(texts, model, url, timeout_s=60.0, batch=32):
     out = []
     with httpx.Client(timeout=timeout_s) as c:
         for i in range(0, len(texts), batch):
-            r = c.post(f"{url}/api/embed", json={"model": model, "input": texts[i:i + batch]})
+            r = c.post(f"{url}/api/embed", json={"model": model, "input": texts[i : i + batch]})
             r.raise_for_status()
             out.extend(r.json()["embeddings"])
     return _normalize(np.asarray(out, dtype=np.float64))
@@ -73,7 +74,7 @@ def near_duplicates(new, existing, threshold=0.92):
     if not new:
         return set()
     x = hashed(list(existing) + list(new), keep_numbers=True)
-    old, fresh = x[:len(existing)], x[len(existing):]
+    old, fresh = x[: len(existing)], x[len(existing) :]
     # One matrix product against the whole dataset; only the (small) nightly batch is compared pairwise.
     dup = set(np.flatnonzero((fresh @ old.T).max(axis=1) > threshold).tolist()) if len(old) else set()
     kept = []

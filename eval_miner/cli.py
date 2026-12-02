@@ -1,4 +1,5 @@
 """eval-miner: production LLM logs -> labeled, versioned, self-growing eval dataset + regression tracking."""
+
 import argparse
 import json
 import logging
@@ -60,8 +61,7 @@ def build_parser():
     sub.add_parser("export", help="write next dataset version from accepted items")
 
     s = sub.add_parser("regress", help="run a candidate on a dataset; exit 1 on regression")
-    s.add_argument("--candidate", default="replay",
-                   help="replay | degrade:<rate> | ollama:<model> | openai:<base_url>#<model>")
+    s.add_argument("--candidate", default="replay", help="replay | degrade:<rate> | ollama:<model> | openai:<base_url>#<model>")
     s.add_argument("--dataset", help="version like v2 (default latest)")
     s.add_argument("--max-drop", type=float, default=DEFAULT_MAX_DROP)
     s.add_argument("--group-max-drop", type=float, default=DEFAULT_GROUP_MAX_DROP)
@@ -109,30 +109,53 @@ def main(argv=None):
 
         from .api import create_app
         from .store import Store
+
         uvicorn.run(create_app(Store(p.db)), host=args.host, port=args.port)
     elif args.cmd == "dashboard":
         app = Path(__file__).with_name("dashboard.py")
         root = str(Path(__file__).resolve().parent.parent)  # so `import eval_miner` works from any cwd
         env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, [root, os.environ.get("PYTHONPATH")]))}
-        return subprocess.call([sys.executable, "-m", "streamlit", "run", str(app), "--server.port", str(args.port),
-                                "--server.headless", "true", "--", "--data-dir", str(p.root)], env=env)
+        return subprocess.call(
+            [
+                sys.executable,
+                "-m",
+                "streamlit",
+                "run",
+                str(app),
+                "--server.port",
+                str(args.port),
+                "--server.headless",
+                "true",
+                "--",
+                "--data-dir",
+                str(p.root),
+            ],
+            env=env,
+        )
     elif args.cmd == "export":
         _print(pipeline.run_export(p))
     elif args.cmd == "regress":
         cur, cmp = pipeline.run_regress(p, settings, args.candidate, args.dataset, args.max_drop, args.group_max_drop)
-        return _report(cur["summary"], cmp, {"run_id": cur["run_id"], "dataset": cur["dataset"],
-                                             "candidate": cur["candidate"], "judge": cur["judge"]})
+        return _report(
+            cur["summary"], cmp, {"run_id": cur["run_id"], "dataset": cur["dataset"], "candidate": cur["candidate"], "judge": cur["judge"]}
+        )
     elif args.cmd == "nightly":
-        out = pipeline.nightly(p, settings, args.sources, args.mode, args.sample_size, args.budget,
-                               candidate=args.candidate)
+        out = pipeline.nightly(p, settings, args.sources, args.mode, args.sample_size, args.budget, candidate=args.candidate)
         reg = out.pop("regress", None)
         _print(out)
         if reg:
             return _report(reg["summary"], reg["compare"], {"candidate": args.candidate})
     elif args.cmd == "simulate":
-        rep = simulate.simulate(p, settings, args.days, args.per_day, args.seed, capacity=args.review_capacity,
-                                reviewers_stop_day=args.reviewers_stop_day,
-                                log=lambda m: print(m, file=sys.stderr))
+        rep = simulate.simulate(
+            p,
+            settings,
+            args.days,
+            args.per_day,
+            args.seed,
+            capacity=args.review_capacity,
+            reviewers_stop_day=args.reviewers_stop_day,
+            log=lambda m: print(m, file=sys.stderr),
+        )
         _print({k: rep[k] for k in ("final_dataset", "quality", "regression_demo")})
     return 0
 

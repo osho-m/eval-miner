@@ -4,6 +4,7 @@ The Space serves real open-source models (Qwen2.5, Phi-3.5, SmolLM2) on free Zer
 exposes a Gradio `/chat` API: OpenAI-style messages in, the answer plus routing metadata out.
 eval-miner uses it to answer live prompts and as a real LLM judge, with no paid API key.
 """
+
 import json
 import re
 
@@ -39,11 +40,9 @@ def chat(messages, space, token=None, tier="balanced", max_tokens=256, timeout_s
     base = space_url(space)
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     try:
-        submit = httpx.post(f"{base}/gradio_api/call/chat", json={"data": [messages, tier, max_tokens]},
-                            headers=headers, timeout=timeout_s)
+        submit = httpx.post(f"{base}/gradio_api/call/chat", json={"data": [messages, tier, max_tokens]}, headers=headers, timeout=timeout_s)
         submit.raise_for_status()
-        result = httpx.get(f"{base}/gradio_api/call/chat/{submit.json()['event_id']}", headers=headers,
-                           timeout=timeout_s)
+        result = httpx.get(f"{base}/gradio_api/call/chat/{submit.json()['event_id']}", headers=headers, timeout=timeout_s)
         result.raise_for_status()
         out = _complete_event(result.text)
     except GatewayUnavailable:
