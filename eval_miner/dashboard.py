@@ -113,8 +113,7 @@ def _theme():
     }
 
 
-alt.themes.register("weather", _theme)
-alt.themes.enable("weather")
+alt.theme.register("weather", enable=True)(_theme)
 st.set_page_config(page_title="eval-miner · daily dataset bulletin", layout="wide")
 st.markdown(CSS, unsafe_allow_html=True)
 
@@ -126,7 +125,7 @@ store = Store(P.db)
 
 
 def chart(c):
-    st.altair_chart(c, use_container_width=True, theme=None)
+    st.altair_chart(c, width="stretch", theme=None)
 
 
 @st.cache_data(ttl=10)
@@ -437,7 +436,7 @@ with tab_explore:
         else:
             st.dataframe(
                 view,
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
                 height=330,
                 column_config={
@@ -489,7 +488,7 @@ with tab_queue:
             votes = pd.DataFrame(
                 [{"voter": v["source"], "says": "pass" if v["pass"] else "fail", "weight": round(v["weight"], 2)} for v in lab["votes"]]
             )
-            b.dataframe(votes, hide_index=True, use_container_width=True)
+            b.dataframe(votes, hide_index=True, width="stretch")
             if accepted_items:  # the closest kept cases give the reviewer precedent
                 texts = [x["record"]["prompt"] for x in accepted_items] + [it["record"]["prompt"]]
                 vec = hashed(texts)
@@ -544,7 +543,7 @@ with tab_runs:
                 }
             )
         pct = {k: st.column_config.NumberColumn(k, format="percent") for k in ("pass rate", "quality", "assertions", "behavior")}
-        st.dataframe(pd.DataFrame(table), use_container_width=True, hide_index=True, column_config=pct)
+        st.dataframe(pd.DataFrame(table), width="stretch", hide_index=True, column_config=pct)
         ids = [r["run_id"] for r in runs][::-1]
         sel = st.selectbox("Break down a run", ids)
         r = next(x for x in runs if x["run_id"] == sel)
@@ -579,7 +578,7 @@ with tab_runs:
                 )
                 .properties(height=max(150, 28 * len(d)))
                 .configure_scale(bandPaddingInner=0.35),
-                use_container_width=True,
+                width="stretch",
                 theme=None,
             )
 

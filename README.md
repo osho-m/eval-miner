@@ -3,6 +3,7 @@
 [![Live demo](https://img.shields.io/badge/live%20demo-Hugging%20Face%20Space-16233b)](https://huggingface.co/spaces/oshom/eval-miner)
 [![CI](https://github.com/osho-m/eval-miner/actions/workflows/ci.yml/badge.svg)](https://github.com/osho-m/eval-miner/actions/workflows/ci.yml)
 ![Python 3.11–3.13](https://img.shields.io/badge/python-3.11%E2%80%933.13-16233b)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 Turns production LLM logs into a labeled, versioned eval dataset, every night, without hand curation.
 
@@ -54,7 +55,7 @@ The demo regenerates its data when the Space starts, so its counts differ slight
 
 ## Tech stack
 
-Python, numpy (own DBSCAN, k-means++ and TF-IDF), SQLite in WAL mode, FastAPI, Streamlit, Plotly, Ollama (optional), Docker Compose, GitHub Actions, Hugging Face Spaces.
+Python, numpy (own DBSCAN, k-means++ and TF-IDF), SQLite in WAL mode, FastAPI, Streamlit, Altair, Ollama (optional), Docker Compose, GitHub Actions, Hugging Face Spaces.
 
 It runs offline on a laptop: no API keys and no GPU.
 
@@ -64,4 +65,8 @@ It runs offline on a laptop: no API keys and no GPU.
 - [How it works](docs/how-it-works.md): every stage, how a label earns trust, design notes
 - [Results](docs/results.md): full tables, dataset growth, the live LLM judge, and what the numbers do and don't show
 - Works with [self-healing-llm-gateway](https://github.com/osho-m/self-healing-llm-gateway) logs and endpoints
+
+## License
+
+[MIT](LICENSE)
 
