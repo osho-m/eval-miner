@@ -1,4 +1,5 @@
 """Pure-numpy clustering: density-based (DBSCAN, noise = novel requests) and k-means with silhouette."""
+
 import math
 import re
 from collections import Counter
@@ -72,6 +73,7 @@ def choose_k(x, k_min=2, k_max=12, seed=0, tol=0.05):
 
 # ------------------------------------------------------------------ density clustering (HDBSCAN-lite)
 
+
 def _cos_dist(x):
     return np.clip(1.0 - x @ x.T, 0.0, 2.0)
 
@@ -106,9 +108,11 @@ def dbscan(x, eps=DEFAULT_EPS, min_samples=4):
     return labels, eps
 
 
-STOP = set("""a an the is are was were be to of and or in on for with what how who why can could would should
+STOP = set(
+    """a an the is are was were be to of and or in on for with what how who why can could would should
 you your i my me we our it its this that these those do does did please let rephrase from about into as at by
-has have had will just more now than then there their they them his her he she new still get""".split())
+has have had will just more now than then there their they them his her he she new still get""".split()
+)
 _W = re.compile(r"[a-z][a-z]+")
 
 

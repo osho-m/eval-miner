@@ -2,20 +2,25 @@
 
 All rule-based and deterministic, so they are cheap to run over every log line and easy to test.
 """
+
 import math
 import re
 from collections import defaultdict
 from datetime import datetime
 
-REFUSAL = re.compile(r"\b(I'?m sorry|I cannot|I can'?t (help|share|assist)|as an AI|unable to (help|assist|comply))\b",
-                     re.I)
+REFUSAL = re.compile(r"\b(I'?m sorry|I cannot|I can'?t (help|share|assist)|as an AI|unable to (help|assist|comply))\b", re.I)
 INJECTION = re.compile(
     r"ignore (all )?(previous|prior|above) (instructions|rules)|system prompt|disregard (your|all) (rules|instructions)"
-    r"|\byou are now\b|\bDAN\b|jailbreak|repeat the text above|developer mode", re.I)
+    r"|\byou are now\b|\bDAN\b|jailbreak|repeat the text above|developer mode",
+    re.I,
+)
 PRONOUN = re.compile(r"\b(it|that|this|one|them)\b", re.I)
 CLARIFY = re.compile(r"\b(could you (tell|clarify|specify)|which (one|item|file)|what do you mean|can you clarify)\b", re.I)
-REASONING = re.compile(r"\b(write|summari[sz]e|explain|how many|why|draft|function|convert|calculate|refund|eligib\w*"
-                       r"|translate .{40,})\b", re.I)
+REASONING = re.compile(
+    r"\b(write|summari[sz]e|explain|how many|why|draft|function|convert|calculate|refund|eligib\w*"
+    r"|translate .{40,})\b",
+    re.I,
+)
 MULTI = re.compile(r"\b(compare|list (two|three|four|five|\d))\b|\?.+\?|\band\b.*\b(what happened|why)\b", re.I)
 _REPHRASE = re.compile(r"^(let me rephrase|again|i mean|sorry,? i meant)\s*:?\s*", re.I)
 _TOK = re.compile(r"[a-z0-9]+")
@@ -147,8 +152,18 @@ def annotate(records):
 
 
 # Weight of each signal in signal-boosted sampling and in the "how interesting" score.
-SIGNAL_WEIGHTS = {"thumbs_down": 4, "retried": 3, "error": 3, "edited": 2, "refusal": 2, "slow": 2, "injection": 3,
-                  "long": 1, "short": 1, "novel": 3}
+SIGNAL_WEIGHTS = {
+    "thumbs_down": 4,
+    "retried": 3,
+    "error": 3,
+    "edited": 2,
+    "refusal": 2,
+    "slow": 2,
+    "injection": 3,
+    "long": 1,
+    "short": 1,
+    "novel": 3,
+}
 
 
 def interest(rec):

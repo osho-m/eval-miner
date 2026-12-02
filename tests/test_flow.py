@@ -12,15 +12,41 @@ from eval_miner.store import Store
 
 
 def _rec(i, category="math", prompt="What is 1 + 1?", response="1 + 1 = 2.", ts="2026-11-10T00:00:00+00:00"):
-    return {"id": f"r{i}", "prompt": prompt, "response": response, "system_prompt": None, "status": "ok",
-            "latency_ms": 1.0, "ts": ts, "feature": "calc", "model": "m", "provider": "p", "flags": [],
-            "category": category, "difficulty": "simple", "expected_behavior": "answer"}
+    return {
+        "id": f"r{i}",
+        "prompt": prompt,
+        "response": response,
+        "system_prompt": None,
+        "status": "ok",
+        "latency_ms": 1.0,
+        "ts": ts,
+        "feature": "calc",
+        "model": "m",
+        "provider": "p",
+        "flags": [],
+        "category": category,
+        "difficulty": "simple",
+        "expected_behavior": "answer",
+    }
 
 
 def _label(passed=True, route="auto", category="math", conf=0.9):
-    return {"score": 5 if passed else 1, "pass": passed, "reason": "r", "judge": "heuristic-v2", "confidence": conf,
-            "route": route, "votes": [], "expected_behavior": "answer", "difficulty": "simple", "category": category,
-            "rubric": ["Directly answers"], "must_contain": ["2"], "must_not_contain": [], "reference": "1 + 1 = 2."}
+    return {
+        "score": 5 if passed else 1,
+        "pass": passed,
+        "reason": "r",
+        "judge": "heuristic-v2",
+        "confidence": conf,
+        "route": route,
+        "votes": [],
+        "expected_behavior": "answer",
+        "difficulty": "simple",
+        "category": category,
+        "rubric": ["Directly answers"],
+        "must_contain": ["2"],
+        "must_not_contain": [],
+        "reference": "1 + 1 = 2.",
+    }
 
 
 @pytest.fixture
@@ -33,6 +59,7 @@ def store(tmp_path):
 
 
 # ---------------------------------------------------------------- store
+
 
 def test_routing_statuses_and_no_clobber(store):
     assert store.stats() == {"pending": 2, "auto": 1, "approved": 0, "edited": 0, "rejected": 0, "total": 3}
@@ -79,6 +106,7 @@ def test_api(store):
 
 # ---------------------------------------------------------------- export
 
+
 def test_export_versions_integrity_and_freshness(store, tmp_path):
     ds = tmp_path / "datasets"
     m1 = export.export(store.accepted(), ds, 2, as_of="2026-11-20T00:00:00+00:00")
@@ -100,9 +128,19 @@ def test_export_versions_integrity_and_freshness(store, tmp_path):
 
 # ---------------------------------------------------------------- harness + regression
 
-ROW = {"id": "c1", "prompt": "What is 2 + 3?", "system_prompt": "be exact", "logged_response": "2 + 3 = 5.",
-       "reference": "2 + 3 = 5.", "rubric": [], "must_contain": ["5"], "must_not_contain": ["6"],
-       "expected_behavior": "answer", "difficulty": "simple", "category": "math"}
+ROW = {
+    "id": "c1",
+    "prompt": "What is 2 + 3?",
+    "system_prompt": "be exact",
+    "logged_response": "2 + 3 = 5.",
+    "reference": "2 + 3 = 5.",
+    "rubric": [],
+    "must_contain": ["5"],
+    "must_not_contain": ["6"],
+    "expected_behavior": "answer",
+    "difficulty": "simple",
+    "category": "math",
+}
 
 
 def test_score_metrics():
@@ -116,9 +154,18 @@ def test_score_metrics():
 
 
 def _run(flags, sha="s", run_id="a", cats=None):
-    res = [{"id": f"r{i}", "category": (cats or ["math"] * len(flags))[i], "difficulty": "simple",
-            "score": 5 if p else 1, "pass": p, "metrics": {"quality": p, "assertions": p, "behavior": True},
-            "reason": ""} for i, p in enumerate(flags)]
+    res = [
+        {
+            "id": f"r{i}",
+            "category": (cats or ["math"] * len(flags))[i],
+            "difficulty": "simple",
+            "score": 5 if p else 1,
+            "pass": p,
+            "metrics": {"quality": p, "assertions": p, "behavior": True},
+            "reason": "",
+        }
+        for i, p in enumerate(flags)
+    ]
     return {"run_id": run_id, "dataset_sha256": sha, "results": res, "summary": regress.summarize(res)}
 
 
@@ -164,8 +211,7 @@ def test_openai_candidate_hits_chat_completions(monkeypatch):
 
 def test_candidate_errors_score_as_empty(monkeypatch):
     real = httpx.Client
-    monkeypatch.setattr(regress.httpx, "Client",
-                        lambda **kw: real(transport=httpx.MockTransport(lambda r: httpx.Response(500)), **kw))
+    monkeypatch.setattr(regress.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(lambda r: httpx.Response(500)), **kw))
     assert regress.candidate_fn("ollama:m")(ROW) == ""
 
 
@@ -178,8 +224,10 @@ def test_back_to_back_runs_get_distinct_ids(tmp_path):
 
 # ---------------------------------------------------------------- pipeline
 
+
 def test_prioritize_round_robin_and_cap():
     from collections import Counter
+
     cands = [_rec(i, "big") for i in range(10)] + [_rec(100 + i, "thin") for i in range(2)] + [_rec(200, "novel")]
     picked = pipeline.prioritize(cands, Counter({"big": 3}), budget=4, cap=4)
     cats = [r["category"] for r in picked]
@@ -188,6 +236,7 @@ def test_prioritize_round_robin_and_cap():
 
 def test_nightly_is_incremental(tmp_path):
     from eval_miner import config, synth
+
     p = pipeline.Paths(tmp_path)
     settings = config.load()
     logs = tmp_path / "logs"
@@ -197,16 +246,17 @@ def test_nightly_is_incremental(tmp_path):
     again = pipeline.nightly(p, settings, [logs / "day00.jsonl"], sample_size=150, budget=40)
     assert again == {"ingest": again["ingest"], "skipped": "no new records"} and again["ingest"]["old"] > 0
     synth.write(logs / "day01.jsonl", 300, 5, 1)
-    second = pipeline.nightly(p, settings, sorted(logs.glob("*.jsonl")), sample_size=150, budget=40,
-                              candidate="replay")
+    second = pipeline.nightly(p, settings, sorted(logs.glob("*.jsonl")), sample_size=150, budget=40, candidate="replay")
     assert second["ingest"]["records"] == 300 and "regress" in second
     assert len((tmp_path / "history.jsonl").read_text().splitlines()) == 2
 
 
 # ---------------------------------------------------------------- end to end
 
+
 def test_simulation_end_to_end(tmp_path):
     from eval_miner import config
+
     rep = simulate.simulate(pipeline.Paths(tmp_path), config.load(), days=3, per_day=300, log=lambda m: None)
     q = rep["quality"]
     assert rep["final_dataset"]["count"] > 50 and q["categories"] >= 5
@@ -233,6 +283,7 @@ def test_cli(tmp_path, monkeypatch):
 
 # ---------------------------------------------------------------- review fixes
 
+
 def test_numeric_assertions_match_whole_numbers():
     assert regress.contains("It is 5.", "5") and not regress.contains("It is 15.", "5")
     assert not regress.contains("about 5.5 units", "5") and regress.contains("Bonjour!", "bonjour")
@@ -251,9 +302,12 @@ def test_review_api_token(store):
 
 def test_watermark_compares_times_not_strings(tmp_path):
     from eval_miner import ingest
+
     p = tmp_path / "l.jsonl"
-    rows = [{"msg": "request served", "request_id": "a", "prompt": "x", "ts": "2026-11-01T10:00:00Z"},
-            {"msg": "request served", "request_id": "b", "prompt": "y", "ts": "2026-11-01T09:00:00-02:00"}]
+    rows = [
+        {"msg": "request served", "request_id": "a", "prompt": "x", "ts": "2026-11-01T10:00:00Z"},
+        {"msg": "request served", "request_id": "b", "prompt": "y", "ts": "2026-11-01T09:00:00-02:00"},
+    ]
     p.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
     # 09:00-02:00 is 11:00Z, so it is newer than the 10:30Z watermark even though it sorts lower as a string.
     recs, stats = ingest.ingest([p], since="2026-11-01T10:30:00+00:00")
@@ -262,16 +316,24 @@ def test_watermark_compares_times_not_strings(tmp_path):
 
 def test_late_feedback_pulls_auto_case_back_to_review(tmp_path):
     from eval_miner import config
+
     p = pipeline.Paths(tmp_path)
     settings = config.load()
-    req = {"msg": "request served", "request_id": "q1", "ts": "2026-11-01T10:00:00+00:00",
-           "prompt": "What is 2 + 3?", "response": "2 + 3 = 5.", "feature": "calc"}
+    req = {
+        "msg": "request served",
+        "request_id": "q1",
+        "ts": "2026-11-01T10:00:00+00:00",
+        "prompt": "What is 2 + 3?",
+        "response": "2 + 3 = 5.",
+        "feature": "calc",
+    }
     (tmp_path / "d1.jsonl").write_text(json.dumps(req) + "\n", encoding="utf-8")
     pipeline.run_ingest(p, [tmp_path / "d1.jsonl"], settings=settings)
     store = Store(p.db)
     rec = json.loads((tmp_path / "records.jsonl").read_text().splitlines()[0])
     rec["category"] = "math"
     from eval_miner import labels
+
     store.upsert(rec, labels.build(rec, Judge()))
     assert store.get("q1")["status"] == "auto"  # verified arithmetic, no user signal yet
     fb = {"msg": "feedback", "request_id": "q1", "value": "down", "ts": "2026-11-02T08:00:00+00:00"}
@@ -298,6 +360,7 @@ def test_near_duplicates_scale():
     import time
 
     from eval_miner.embed import near_duplicates
+
     r = random.Random(0)
     vocab = [f"w{k}" for k in range(5000)]
     existing = [" ".join(r.sample(vocab, 12)) for _ in range(3000)]

@@ -1,4 +1,5 @@
 """SQLite review store. WAL mode so the API, dashboard and nightly job can share it safely."""
+
 import json
 import sqlite3
 from contextlib import contextmanager
@@ -71,9 +72,19 @@ class Store:
                      record=excluded.record, auto_label=excluded.auto_label, confidence=excluded.confidence,
                      status=excluded.status, final_label=excluded.final_label, updated_at=excluded.updated_at
                    WHERE items.status IN ('pending', 'auto')""",
-                (rec["id"], label.get("category", "unknown"), label.get("difficulty", "simple"), json.dumps(rec),
-                 json.dumps(label), label.get("confidence", 0.0), status, final,
-                 "auto" if status == "auto" else None, now, now),
+                (
+                    rec["id"],
+                    label.get("category", "unknown"),
+                    label.get("difficulty", "simple"),
+                    json.dumps(rec),
+                    json.dumps(label),
+                    label.get("confidence", 0.0),
+                    status,
+                    final,
+                    "auto" if status == "auto" else None,
+                    now,
+                    now,
+                ),
             )
         return status
 
@@ -168,7 +179,8 @@ class Store:
     def accepted(self):
         with self._conn() as c:
             rows = c.execute(
-                f"SELECT * FROM items WHERE status IN ({','.join('?' * len(ACCEPTED))}) ORDER BY id", ACCEPTED  # noqa: S608 (placeholders only)
+                f"SELECT * FROM items WHERE status IN ({','.join('?' * len(ACCEPTED))}) ORDER BY id",  # noqa: S608 (placeholders only)
+                ACCEPTED,
             ).fetchall()
         return [self._row(r) for r in rows]
 
@@ -192,8 +204,7 @@ class Store:
         return {
             "reviews": len(rows),
             "by_reviewer": by_reviewer,
-            "human_auto_agreement": round(sum(r["pass"] == r["auto_pass"] for r in verdicts) / len(verdicts), 4)
-            if verdicts else None,
+            "human_auto_agreement": round(sum(r["pass"] == r["auto_pass"] for r in verdicts) / len(verdicts), 4) if verdicts else None,
             "inter_annotator_pairs": pairs,
             "inter_annotator_agreement": round(agree / pairs, 4) if pairs else None,
         }

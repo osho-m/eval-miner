@@ -7,6 +7,7 @@ Adapters:
 
 Everything is redacted here, before any record is written anywhere.
 """
+
 import hashlib
 import json
 import sqlite3
@@ -18,8 +19,24 @@ from .io import read_jsonl
 from .redact import redact
 
 FEEDBACK = {"up", "down", "edited"}
-FIELDS = ("id", "ts", "session_id", "feature", "model", "provider", "system_prompt", "prompt", "response",
-          "latency_ms", "prompt_tokens", "completion_tokens", "status", "feedback", "edited", "pii_redacted")
+FIELDS = (
+    "id",
+    "ts",
+    "session_id",
+    "feature",
+    "model",
+    "provider",
+    "system_prompt",
+    "prompt",
+    "response",
+    "latency_ms",
+    "prompt_tokens",
+    "completion_tokens",
+    "status",
+    "feedback",
+    "edited",
+    "pii_redacted",
+)
 
 
 def _messages(line):
@@ -80,6 +97,7 @@ def normalize(line):
 
 # ------------------------------------------------------------------ adapters (each yields raw dict lines)
 
+
 def _otel_value(v):
     for k in ("stringValue", "intValue", "doubleValue", "boolValue"):
         if k in v:
@@ -124,7 +142,7 @@ def read_otel(path):
 
 def read_sqlite(spec):
     """sqlite:<path>?table=<name> -> rows as dicts. Columns should use record field names."""
-    path, _, query = spec[len("sqlite:"):].partition("?")
+    path, _, query = spec[len("sqlite:") :].partition("?")
     table = parse_qs(query).get("table", ["llm_logs"])[0]
     if not table.replace("_", "").isalnum():
         raise ValueError(f"bad table name {table!r}")
@@ -142,7 +160,7 @@ def source_lines(spec):
     if spec.startswith("sqlite:"):
         return read_sqlite(spec)
     if spec.startswith("otel:"):
-        return read_otel(spec[len("otel:"):])
+        return read_otel(spec[len("otel:") :])
     return read_jsonl(spec)
 
 
@@ -165,8 +183,7 @@ def ingest(sources, since=None):
     seen, out, feedback = {}, [], {}
     since_key = ts_key(since)
     latest = None  # newest timestamp of anything consumed (requests and feedback) -> next watermark
-    stats = {"lines": 0, "records": 0, "skipped": 0, "invalid": 0, "duplicates": 0, "old": 0, "feedback": 0,
-             "pii": {}}
+    stats = {"lines": 0, "records": 0, "skipped": 0, "invalid": 0, "duplicates": 0, "old": 0, "feedback": 0, "pii": {}}
     for src in sources:
         for line in source_lines(src):
             stats["lines"] += 1

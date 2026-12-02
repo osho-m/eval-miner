@@ -3,7 +3,7 @@
 ```powershell
 python -m venv .venv
 .venv\Scripts\pip install -r requirements-dev.txt
-.venv\Scripts\python -m pytest                                        # 75 tests, ~10 s, offline
+.venv\Scripts\python -m pytest                                        # 84 tests, ~10 s, offline
 .venv\Scripts\python -m eval_miner --data-dir data/sim simulate        # 14 simulated nights, ~10 s
 .venv\Scripts\python -m eval_miner --data-dir data/sim dashboard       # http://localhost:8501
 ```

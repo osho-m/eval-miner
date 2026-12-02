@@ -1,4 +1,5 @@
 """FastAPI review queue + one-file HTML page."""
+
 import hmac
 import os
 from pathlib import Path
@@ -52,8 +53,13 @@ def create_app(store: Store, token: str | None = None) -> FastAPI:
         return store.stats()
 
     @app.get("/api/items")
-    def items(status: str | None = Query(default="pending"), limit: int = Query(50, ge=1, le=500),
-              offset: int = Query(0, ge=0), category: str | None = None, difficulty: str | None = None):
+    def items(
+        status: str | None = Query(default="pending"),
+        limit: int = Query(50, ge=1, le=500),
+        offset: int = Query(0, ge=0),
+        category: str | None = None,
+        difficulty: str | None = None,
+    ):
         if status and status not in STATUSES:
             raise HTTPException(422, f"status must be one of {STATUSES}")
         # The queue shows least-confident items first; other views group by category.

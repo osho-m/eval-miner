@@ -1,4 +1,5 @@
 """Three sampling modes over annotated records. All seeded and deterministic."""
+
 import random
 from collections import defaultdict
 

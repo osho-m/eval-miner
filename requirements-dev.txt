@@ -1,3 +1,4 @@
 -r requirements.txt
 pytest>=8
-ruff>=0.6
+# Pinned so `ruff format --check` in CI matches local formatting.
+ruff==0.17.6

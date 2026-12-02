@@ -3,8 +3,8 @@ name = "eval-miner"
 version = "0.2.0"
 description = "Mine production LLM logs into a labeled, versioned, self-growing eval dataset with regression tracking."
 requires-python = ">=3.11"
-dependencies = ["numpy>=1.26", "fastapi>=0.110", "uvicorn>=0.29", "httpx>=0.27", "streamlit>=1.40", "pandas>=2.0",
-                "altair>=5.0"]
+dependencies = ["numpy>=1.26", "fastapi>=0.110", "uvicorn>=0.29", "httpx>=0.27", "streamlit>=1.67", "pandas>=2.0",
+                "altair>=5.5"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]
