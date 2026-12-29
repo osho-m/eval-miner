@@ -24,6 +24,7 @@ DEFAULT_MAX_DROP = 0.05  # overall pass-rate drop that fails the run
 DEFAULT_GROUP_MAX_DROP = 0.20  # per category / difficulty drop, for groups with >= MIN_GROUP cases
 DEFAULT_SCORE_DELTA = 2  # |score change| that counts as a big per-case change
 MIN_GROUP = 3
+_NUMBER = re.compile(r"(?<![\d.])-?\d+(?:\.\d+)?(?!\d|\.\d)")
 
 
 def _u(key):
@@ -84,9 +85,11 @@ def candidate_fn(spec, settings=None):
 
 
 def contains(text, needle):
-    """Case-insensitive substring match; a numeric needle must match a whole number ("5" not in "15")."""
-    if re.fullmatch(r"-?\d+(\.\d+)?", needle.strip()):
-        return re.search(rf"(?<![\d.]){re.escape(needle.strip())}(?![\d]|\.\d)", text) is not None
+    """Match substrings case-insensitively and signed numbers exactly."""
+    value = needle.strip()
+    if _NUMBER.fullmatch(value):
+        # Consume the sign with the number so "5" cannot match inside "-5".
+        return any(match.group() == value for match in _NUMBER.finditer(text))
     return needle.lower() in text.lower()
 
 

@@ -291,6 +291,16 @@ def test_numeric_assertions_match_whole_numbers():
     assert not regress.score({**ROW, "must_not_contain": []}, "It is 15.", j)["metrics"]["assertions"]
 
 
+def test_numeric_assertions_preserve_the_sign():
+    j = Judge()
+    assert not regress.score(ROW, "It is -5.", j)["metrics"]["assertions"]
+    negative = {**ROW, "must_contain": ["-5"], "must_not_contain": ["5"]}
+    assert regress.score(negative, "It is -5.", j)["metrics"]["assertions"]
+    assert regress.contains("The change was -5.25%.", "-5.25")
+    assert not regress.contains("The change was -5.25%.", "5.25")
+    assert regress.contains("The range is 3-5.", "5")
+
+
 def test_review_api_token(store):
     c = TestClient(create_app(store, token="s3cret"))
     body = {"action": "approve"}
