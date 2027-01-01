@@ -11,7 +11,7 @@ Turns production LLM logs into a labeled, versioned eval dataset, every night, w
 
 ![The dashboard after 14 simulated nights: the bulletin row, dataset growth by label source, the run where quality fell, cases per category and coverage by difficulty](docs/images/dashboard-overview.png)
 
-![Workflow: Collect cases from model logs. Route uncertain labels to review. Compare evaluation runs for regressions](demo-workflow.gif)
+![Demo: A low-confidence case waits (queue 19); Reviewer types a name, then presses Approve; Result: queue drops to 18; Eval run: a real drop is caught. Sources: Real output; Screen capture of a local run.](demo-workflow.gif)
 
 ## The problem
 
