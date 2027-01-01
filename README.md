@@ -11,6 +11,8 @@ Turns production LLM logs into a labeled, versioned eval dataset, every night, w
 
 ![The dashboard after 14 simulated nights: the bulletin row, dataset growth by label source, the run where quality fell, cases per category and coverage by difficulty](docs/images/dashboard-overview.png)
 
+![Workflow: Collect cases from model logs. Route uncertain labels to review. Compare evaluation runs for regressions](demo-workflow.gif)
+
 ## The problem
 
 Eval sets go stale. Teams hand-curate a golden set once, production traffic moves on, and the failures users actually hit never become tests. eval-miner closes that loop: the logs you already have become the tests you need.
